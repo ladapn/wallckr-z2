@@ -55,24 +55,28 @@ int ZephyrBatterySensor::init()
     return setup(channel);
 }
 
-uint16_t ZephyrBatterySensor::get_battery_voltage_adc()
+void ZephyrBatterySensor::update()
 {
     int32_t raw = 0;
     int32_t pin_mv = 0;
     if (int ret = read(channel, raw, pin_mv)) {
-        LOG_ERR("Battery voltage read failed (%d)", ret);
+        LOG_ERR("Battery voltage read failed (%d), keeping %u mV", ret, last_pin_mv);
+        return;
     }
-    return to_uint16(raw);
+    last_raw = to_uint16(raw);
+    last_pin_mv = to_uint16(pin_mv);
+}
+
+uint16_t ZephyrBatterySensor::get_battery_voltage_adc()
+{
+    update();
+    return last_raw;
 }
 
 uint16_t ZephyrBatterySensor::get_battery_voltage_mVDC()
 {
-    int32_t raw = 0;
-    int32_t pin_mv = 0;
-    if (int ret = read(channel, raw, pin_mv)) {
-        LOG_ERR("Battery voltage read failed (%d)", ret);
-    }
-    return to_uint16(pin_mv);
+    update();
+    return last_pin_mv;
 }
 
 int ZephyrCurrentSensor::init()
