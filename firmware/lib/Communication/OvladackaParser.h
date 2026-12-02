@@ -23,12 +23,12 @@ public:
     /**
      * Decode input format into JoysticCommand format
      * @param input_stream stream to receive input data from
-     * @return decoded command in JoysticCommand format, or
-     * JoystickCommand::NO_COMMAND if no command was present
+     * @return the first command decoded, in JoysticCommand format, or
+     * JoystickCommand::NO_COMMAND if no complete command was present; bytes
+     * after that command stay in the stream for the next call
      */
     JoystickCommand decode(IRobotIOStream& input_stream) override
     {
-        JoystickCommand command = JoystickCommand::NO_COMMAND;
         int chars_processed = 0;
         const int MAX_CHARS_PER_ITER = 10;
 
@@ -53,16 +53,18 @@ public:
                 }
                 break;
             case OvladackaParserState::WAITING_FOR_ACK:
-                if (current == ACK_CHAR) {
-                    command = input_to_joystick_command(cmd_char);
-                }
-
                 state = OvladackaParserState::WAITING_FOR_START;
+                // Return right away: further bytes may hold another command,
+                // which would otherwise overwrite this one. The rest is left
+                // for the next call.
+                if (current == ACK_CHAR) {
+                    return input_to_joystick_command(cmd_char);
+                }
                 break;
             }
         }
 
-        return command;
+        return JoystickCommand::NO_COMMAND;
     };
 };
 

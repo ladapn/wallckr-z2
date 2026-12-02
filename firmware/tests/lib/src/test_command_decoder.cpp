@@ -70,6 +70,32 @@ ZTEST(command_decoder, test_check_external_command_angle_ovladacka)
     assert_commands_equal(rob_cmd_expected, rob_cmd_actual);
 }
 
+// Several commands read in one go (as happens when NUS writes pile up while
+// the control thread pings the sensors) each take effect.
+ZTEST(command_decoder, test_check_external_command_burst_ovladacka)
+{
+    OvladackaParser in_parser;
+    char in_data[] = ":a!:a!:b!";
+    // Without the trailing '\0', which is not part of the stream.
+    SimulatedUART sim_uart(in_data, sizeof(in_data) - 1);
+    ExternalCommandDecoder ext_comm_dec(sim_uart, in_parser);
+
+    RobotCommand rob_cmd_actual;
+    RobotCommand rob_cmd_expected;
+
+    rob_cmd_expected.desired_speed = 2 * SPEED_INCREMENT;
+    rob_cmd_expected.desired_servo_angle = SERVO_CENTER - SERVO_INCREMENT;
+
+    // Drain the stream the way the control thread does.
+    int calls = 0;
+    while (sim_uart.available() > 0) {
+        ext_comm_dec.check_external_command(rob_cmd_actual);
+        zassert_true(++calls <= 3, "one call per command at most");
+    }
+
+    assert_commands_equal(rob_cmd_expected, rob_cmd_actual);
+}
+
 ZTEST(command_decoder, test_check_external_command_speed_BLE_joy)
 {
     BLEJoystickDecoder in_parser;
