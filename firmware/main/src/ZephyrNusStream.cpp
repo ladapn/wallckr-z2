@@ -102,9 +102,28 @@ void ZephyrNusStream::on_mtu_updated(bt_conn*, uint16_t tx, uint16_t)
     LOG_INF("BLE: notification payload %u bytes", payload);
 }
 
+void ZephyrNusStream::on_send_work(k_work* work)
+{
+    auto* stream = CONTAINER_OF(work, SendWork, work)->stream;
+
+    k_mutex_lock(&stream->tx_lock, K_FOREVER);
+    if (!stream->pending.empty()) {
+        // NULL: notify every subscribed connection; there is at most one. On
+        // the system workqueue this doesn't wait for a buffer, it fails.
+        if (int ret = bt_nus_send(nullptr, stream->pending.data(), static_cast<uint16_t>(stream->pending.size()))) {
+            LOG_DBG("BLE: telemetry dropped (%d)", ret);
+        }
+        stream->pending.clear();
+    }
+    k_mutex_unlock(&stream->tx_lock);
+}
+
 int ZephyrNusStream::init()
 {
     k_mutex_init(&rx_lock);
+    k_mutex_init(&tx_lock);
+    send_work.stream = this;
+    k_work_init(&send_work.work, on_send_work);
 
     mtu_listener = this;
     gatt_callbacks.att_mtu_updated = on_mtu_updated;
@@ -161,10 +180,9 @@ size_t ZephyrNusStream::write(etl::span<const uint8_t> data)
         flush();
     }
     if (data.size() > limit) {
-        // Too long for any notification on this connection; send it alone
-        // and let the stack report the error. Telemetry packets (10 and 16
-        // bytes) always fit the default 20-byte payload.
-        return send(data) ? data.size() : 0;
+        // Too long for any notification on this connection. Telemetry
+        // packets (10 and 16 bytes) always fit the default 20-byte payload.
+        return 0;
     }
 
     tx_buffer.insert(tx_buffer.end(), data.begin(), data.end());
@@ -176,13 +194,22 @@ bool ZephyrNusStream::flush()
     if (tx_buffer.empty()) {
         return true;
     }
-    bool sent = atomic_get(&notifications_enabled) && send(tx_buffer);
-    tx_buffer.clear();
-    return sent;
-}
 
-bool ZephyrNusStream::send(etl::span<const uint8_t> data)
-{
-    // NULL: notify every subscribed connection; there is at most one.
-    return bt_nus_send(nullptr, data.data(), static_cast<uint16_t>(data.size())) == 0;
+    bool handed_over = false;
+    if (atomic_get(&notifications_enabled)) {
+        k_mutex_lock(&tx_lock, K_FOREVER);
+        // The workqueue preempts this thread as soon as the work is
+        // submitted, so pending is normally empty again by the next flush.
+        if (pending.empty()) {
+            pending.assign(tx_buffer.begin(), tx_buffer.end());
+            handed_over = true;
+        }
+        k_mutex_unlock(&tx_lock);
+    }
+    tx_buffer.clear();
+
+    if (handed_over) {
+        k_work_submit(&send_work.work);
+    }
+    return handed_over;
 }
