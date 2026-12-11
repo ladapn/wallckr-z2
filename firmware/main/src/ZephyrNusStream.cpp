@@ -9,6 +9,10 @@ LOG_MODULE_DECLARE(wallckr);
 
 namespace {
 
+// How soon a send that found the ATT pool full tries again; the Bluetooth TX
+// processor runs in between and frees buffers.
+constexpr k_timeout_t SEND_RETRY_DELAY = K_MSEC(10);
+
 const etl::array<bt_data, 2> advertising_data {
     bt_data BT_DATA_BYTES(BT_DATA_FLAGS, (BT_LE_AD_GENERAL | BT_LE_AD_NO_BREDR)),
     bt_data BT_DATA(BT_DATA_NAME_COMPLETE, CONFIG_BT_DEVICE_NAME, sizeof(CONFIG_BT_DEVICE_NAME) - 1),
@@ -89,7 +93,7 @@ void ZephyrNusStream::on_notifications_changed(bool enabled, void* context)
     if (!enabled) {
         // Have the work item, the only one that removes from the backlog,
         // discard what's left rather than send it to the next subscriber.
-        k_work_submit(&stream->send_work.work);
+        k_work_reschedule(&stream->send_work.work, K_NO_WAIT);
     }
 }
 
@@ -109,7 +113,7 @@ void ZephyrNusStream::on_mtu_updated(bt_conn*, uint16_t tx, uint16_t)
 
 void ZephyrNusStream::on_send_work(k_work* work)
 {
-    auto* stream = CONTAINER_OF(work, SendWork, work)->stream;
+    auto* stream = CONTAINER_OF(k_work_delayable_from_work(work), SendWork, work)->stream;
     auto& backlog = stream->backlog;
 
     if (!atomic_get(&stream->notifications_enabled)) {
@@ -137,9 +141,11 @@ void ZephyrNusStream::on_send_work(k_work* work)
         }
         // NULL: notify every subscribed connection; there is at most one. On
         // the system workqueue this doesn't wait for a buffer, it fails; the
-        // bytes stay in the backlog and the next flush() tries again.
+        // bytes stay in the backlog for a retry. (With NULL the error code
+        // doesn't tell a full pool from no connection.)
         if (int ret = bt_nus_send(nullptr, chunk.data(), static_cast<uint16_t>(length))) {
-            LOG_DBG("BLE: telemetry deferred (%d)", ret);
+            LOG_DBG("BLE: notification not sent (%d), retrying", ret);
+            k_work_schedule(&stream->send_work.work, SEND_RETRY_DELAY);
             return;
         }
 
@@ -154,7 +160,7 @@ int ZephyrNusStream::init()
     k_mutex_init(&rx_lock);
     k_mutex_init(&tx_lock);
     send_work.stream = this;
-    k_work_init(&send_work.work, on_send_work);
+    k_work_init_delayable(&send_work.work, on_send_work);
 
     mtu_listener = this;
     gatt_callbacks.att_mtu_updated = on_mtu_updated;
@@ -226,6 +232,10 @@ bool ZephyrNusStream::flush()
     }
 
     if (!atomic_get(&notifications_enabled)) {
+        if (dropped_bytes > 0) {
+            LOG_INF("BLE: telemetry off, %u bytes dropped", static_cast<unsigned int>(dropped_bytes));
+            dropped_bytes = 0;
+        }
         tx_buffer.clear();
         return false;
     }
@@ -252,7 +262,7 @@ bool ZephyrNusStream::flush()
     }
     tx_buffer.clear();
 
-    // Also when dropping: the work item may have stopped on a full ATT pool.
-    k_work_submit(&send_work.work);
+    // Run it now, also when dropping, even if a retry is already scheduled.
+    k_work_reschedule(&send_work.work, K_NO_WAIT);
     return handed_over;
 }

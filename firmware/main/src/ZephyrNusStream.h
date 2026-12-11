@@ -28,8 +28,10 @@
  * thread: from any other thread, the Bluetooth host waits without a timeout
  * for a free ATT buffer, which on a stalled link would stop the control loop
  * until the connection times out. On the system workqueue it fails at once
- * instead; the unsent bytes stay in the backlog for the next flush(), and
- * once the backlog is full, new telemetry is dropped (it's lossy anyway).
+ * instead; the unsent bytes stay in the backlog and the work item tries
+ * again shortly. Once the backlog is full, new flushes are dropped whole
+ * (telemetry is lossy anyway): dropping the oldest bytes instead would cut
+ * packets in half for ovladacka's parser.
  */
 class ZephyrNusStream : public IRobotIOStream {
     // ovladacka commands are 3 bytes; this holds a burst of them. When full,
@@ -61,14 +63,16 @@ class ZephyrNusStream : public IRobotIOStream {
     etl::vector<uint8_t, TX_BUFFER_SIZE> tx_buffer;
     size_t dropped_bytes = 0;
     // Bytes handed from flush() to send_work. Guarded by tx_lock, a mutex for
-    // the same reason as rx_lock, which is never held while sending: flush()
+    // the same reason as rx_lock. It's never held while sending, and only
+    // for short copies, because the system workqueue may wait on it: flush()
     // only adds at the back and only send_work removes from the front.
     k_mutex tx_lock { };
     etl::circular_buffer<uint8_t, BACKLOG_SIZE> backlog;
     // The work item, with the stream it belongs to: a standard-layout
-    // struct, so the handler can find it with CONTAINER_OF.
+    // struct, so the handler can find it with CONTAINER_OF. Delayable, so a
+    // send that finds the ATT pool full can try again shortly.
     struct SendWork {
-        k_work work;
+        k_work_delayable work;
         ZephyrNusStream* stream;
     } send_work { };
     // Notification payload the current connection allows, set from the
