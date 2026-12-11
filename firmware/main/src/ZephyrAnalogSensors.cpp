@@ -60,8 +60,25 @@ void ZephyrBatterySensor::update()
     int32_t raw = 0;
     int32_t pin_mv = 0;
     if (int ret = read(channel, raw, pin_mv)) {
-        LOG_ERR("Battery voltage read failed (%d), keeping %u mV", ret, last_pin_mv);
+        // Log when the state changes, not on every read, so a broken ADC
+        // doesn't flood the console.
+        failed_reads++;
+        if (failed_reads == 1) {
+            LOG_ERR("Battery voltage read failed (%d), keeping %u mV", ret, static_cast<unsigned int>(last_pin_mv));
+        }
+        if (failed_reads == MAX_FAILED_READS) {
+            LOG_ERR("Battery voltage read failed %u times in a row (%d), reporting 0 mV", failed_reads, ret);
+        }
+        if (failed_reads >= MAX_FAILED_READS) {
+            last_raw = 0;
+            last_pin_mv = 0;
+        }
         return;
+    }
+
+    if (failed_reads > 0) {
+        LOG_INF("Battery voltage read recovered after %u failures", failed_reads);
+        failed_reads = 0;
     }
     last_raw = to_uint16(raw);
     last_pin_mv = to_uint16(pin_mv);
