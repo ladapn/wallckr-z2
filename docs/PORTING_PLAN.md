@@ -86,6 +86,11 @@ firmware/tests/   one Ztest suite per v1 test suite, a fake IRobotIOStream in co
     247-byte ATT MTU `prj.conf` allows, a tick's telemetry (up to 46 bytes)
     leaves as one notification instead of three or four. ovladacka parses a
     byte stream, so packets may span notifications.
+  - Since #35: `flush()` moves the data to a backlog that the system
+    workqueue sends, so the control thread never waits for an ATT buffer
+    (from any other thread the host waits without a timeout). A send that
+    finds the pool full retries shortly; when the backlog is full, new
+    telemetry is dropped.
   - Advertises as `wallckr`, the name v1 set with `AT NAME`.
 - [x] **9. `feat(main): wire the robot and control thread`**
   - Builds the objects the way v1's `loop()` does, as locals of `main()`.
