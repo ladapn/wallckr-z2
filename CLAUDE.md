@@ -61,10 +61,11 @@ When a design choice trades simplicity for flexibility, state the tradeoff rathe
 
 - No dynamic allocation on the MCU beyond what Zephyr's kernel objects already use internally — this is the reasoning behind ETL + Minimal C++ Library over full STL.
 - If a hardware detail in the design notes conflicts with the physical board or KiCad schematic, the physical board/schematic wins — flag the discrepancy back rather than guessing which is current.
+- **Not ported: v1's BLE Joystick decoder** (`BLEJoystickDecoder`, removed in #53). A wallckr-z2 decision, not part of v1's PORTING.md: wallckr-z2 only talks to ovladacka (see "BLE communication" below), so it isn't needed. `InputStreamParser` and `JoystickCommand` stay despite their names, because `OvladackaParser` and `ExternalCommandDecoder` use them.
 
 ## Porting reference (from v1's PORTING.md)
 
-Reimplement these seven target-specific interfaces for Zephyr; everything else in v1's `lib/` (control logic, protocol decoding, the `Robot` state machine) is meant to be reused unchanged:
+Reimplement these seven target-specific interfaces for Zephyr; everything else in v1's `lib/` (control logic, protocol decoding, the `Robot` state machine) is meant to be reused unchanged; wallckr-z2 drops one piece of it, the BLE Joystick decoder (see "Notes for the port"):
 
 - `IMotorController`, `ISteeringServo` — currently `lib/MotionArduino` (`<Arduino.h>`, `<Servo.h>`)
 - `IBatterySensor` — currently `lib/BatteryArduino` (Arduino ADC read)
@@ -75,8 +76,6 @@ Reimplement these seven target-specific interfaces for Zephyr; everything else i
 - Pin assignments (`lib/BoardConfig`) — replaced by the shield devicetree overlays under `firmware/boards/shields/` (`motherboard_shield`, `buttonled_shield`)
 
 Write a new entry point wiring these into `Robot` the way v1's `src/main.cpp` does.
-
-One exception to reusing `lib/` unchanged: v1's BLE Joystick decoder (`BLEJoystickDecoder`) is not carried over, since wallckr-z2 only talks to ovladacka (see "BLE communication" below).
 
 **Known wrinkles carried over from v1's own porting notes — worth re-reading before assuming a straight port:**
 - `lib/Motion/MotionConstants.h` (servo min/max/center, max speed) and the battery cell-count/cutoff constants in `src/main.cpp` are target-independent *files* but V1-specific *values* — they'll compile and pass tests unchanged, but need re-tuning for wallckr-z2's actual servo/motor/battery. Concretely: the battery voltage divider factor changes from 16 to 5, and the Zephyr `IBatterySensor` must keep v1's meaning (mV at the ADC pin) so `Battery` works unchanged; `ICurrentSensor` converts the INA169 output as mV ÷ 1.65 (v1's circuit was 1 mV = 1 mA). The servo keeps v1's 544–2400 µs mapping, so its constants should carry over unless the steering linkage changed.
