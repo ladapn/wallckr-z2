@@ -25,7 +25,7 @@ Guidance for AI-assisted (Claude Code) work in this repo — porting wallckr (v1
   - `west build -b nucleo_f401re --shield motherboard_shield --shield x_nucleo_bnrg2a1 --shield buttonled_shield firmware/main`
   - same, with `firmware/bringup` in place of `firmware/main`
   - `west flash`
-- **Shared code:** `firmware/lib/` holds the target-independent logic reused from v1's `lib/` (`Robot`, control, battery/sensing logic, protocol decoding, and the seven interfaces). It must not include Zephyr or board headers, so it can be built by `main`, `bringup` and the Ztest suites alike. Zephyr-specific implementations of the interfaces live in the app that uses them, not in `lib/`.
+- **Shared code:** `firmware/lib/` holds the target-independent logic reused from v1's `lib/` (`Robot`, control, battery/sensing logic, ovladacka protocol decoding, and the seven interfaces). It must not include Zephyr or board headers, so it can be built by `main`, `bringup` and the Ztest suites alike. Zephyr-specific implementations of the interfaces live in the app that uses them, not in `lib/`.
 - **Tests:** Ztest suites live in `firmware/tests/`, run on `native_sim` with `west twister -p native_sim -T firmware/tests`.
 
 ## Language & style
@@ -75,6 +75,8 @@ Reimplement these seven target-specific interfaces for Zephyr; everything else i
 - Pin assignments (`lib/BoardConfig`) — replaced by the shield devicetree overlays under `firmware/boards/shields/` (`motherboard_shield`, `buttonled_shield`)
 
 Write a new entry point wiring these into `Robot` the way v1's `src/main.cpp` does.
+
+One exception to reusing `lib/` unchanged: v1's BLE Joystick decoder (`BLEJoystickDecoder`) is not carried over, since wallckr-z2 only talks to ovladacka (see "BLE communication" below).
 
 **Known wrinkles carried over from v1's own porting notes — worth re-reading before assuming a straight port:**
 - `lib/Motion/MotionConstants.h` (servo min/max/center, max speed) and the battery cell-count/cutoff constants in `src/main.cpp` are target-independent *files* but V1-specific *values* — they'll compile and pass tests unchanged, but need re-tuning for wallckr-z2's actual servo/motor/battery. Concretely: the battery voltage divider factor changes from 16 to 5, and the Zephyr `IBatterySensor` must keep v1's meaning (mV at the ADC pin) so `Battery` works unchanged; `ICurrentSensor` converts the INA169 output as mV ÷ 1.65 (v1's circuit was 1 mV = 1 mA). The servo keeps v1's 544–2400 µs mapping, so its constants should carry over unless the steering linkage changed.
