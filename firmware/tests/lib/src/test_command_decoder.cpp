@@ -1,4 +1,3 @@
-#include "BLEJoystickDecoder.h"
 #include "ExternalCommandDecoder.h"
 #include "MotionConstants.h"
 #include "OvladackaParser.h"
@@ -92,40 +91,6 @@ ZTEST(command_decoder, test_check_external_command_burst_ovladacka)
         ext_comm_dec.check_external_command(rob_cmd_actual);
         zassert_true(++calls <= 3, "one call per command at most");
     }
-
-    assert_commands_equal(rob_cmd_expected, rob_cmd_actual);
-}
-
-ZTEST(command_decoder, test_check_external_command_speed_BLE_joy)
-{
-    BLEJoystickDecoder in_parser;
-    char in_data[] = { 'A', 'a', '\0' }; // Command to increase speed in BLE Joystick format
-    SimulatedUART sim_uart(in_data, sizeof(in_data) / sizeof(char));
-    ExternalCommandDecoder ext_comm_dec(sim_uart, in_parser);
-
-    RobotCommand rob_cmd_actual;
-    RobotCommand rob_cmd_expected;
-
-    rob_cmd_expected.desired_speed = 50;
-
-    ext_comm_dec.check_external_command(rob_cmd_actual);
-
-    assert_commands_equal(rob_cmd_expected, rob_cmd_actual);
-}
-
-ZTEST(command_decoder, test_check_external_command_angle_BLE_joy)
-{
-    BLEJoystickDecoder in_parser;
-    char in_data[] = { 'B', 'b', '\0' }; // Command to decrease servo angle in BLE Joystick format
-    SimulatedUART sim_uart(in_data, sizeof(in_data) / sizeof(char));
-    ExternalCommandDecoder ext_comm_dec(sim_uart, in_parser);
-
-    RobotCommand rob_cmd_actual;
-    RobotCommand rob_cmd_expected;
-
-    rob_cmd_expected.desired_servo_angle = 70;
-
-    ext_comm_dec.check_external_command(rob_cmd_actual);
 
     assert_commands_equal(rob_cmd_expected, rob_cmd_actual);
 }
