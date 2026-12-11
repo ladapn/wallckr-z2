@@ -10,9 +10,10 @@ bool Motion::set_speed(int speed)
         return false;
     }
 
-    // Remember the speed only once it's applied, so a failed write is
-    // retried with the next command.
+    // A failed write may have changed part of the motor state, so forget
+    // the speed and write the next command whatever it is.
     if (!motor.set_speed(speed)) {
+        prev_speed.reset();
         return false;
     }
     prev_speed = speed;
@@ -29,9 +30,10 @@ bool Motion::set_angle(int angle)
         return false;
     }
 
-    // Remember the angle only once it's applied, so a failed write is
-    // retried with the next command.
+    // A failed write leaves the servo in an unknown state, so forget the
+    // angle and write the next command whatever it is.
     if (!steering_servo.set_angle(angle)) {
+        old_servo.reset();
         return false;
     }
     old_servo = angle;

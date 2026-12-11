@@ -70,6 +70,23 @@ ZTEST(motion, test_failed_speed_is_retried)
     zassert_equal(motor.last_speed, 100);
 }
 
+// A failed write may leave the hardware half changed (the motor adapter sets
+// the direction before the duty), so going back to the previous speed must
+// be written too.
+ZTEST(motion, test_previous_speed_is_rewritten_after_failure)
+{
+    FlakyMotorController motor;
+    FlakySteeringServo servo;
+    Motion motion(motor, servo);
+
+    zassert_true(motion.set_speed(100));
+    motor.failures = 1;
+    zassert_false(motion.set_speed(-100));
+    zassert_true(motion.set_speed(100));
+    zassert_equal(motor.set_speed_calls, 3);
+    zassert_equal(motor.last_speed, 100);
+}
+
 ZTEST(motion, test_unchanged_angle_is_not_rewritten)
 {
     FlakyMotorController motor;
@@ -91,6 +108,20 @@ ZTEST(motion, test_failed_angle_is_retried)
     zassert_false(motion.set_angle(80));
     zassert_true(motion.set_angle(80));
     zassert_equal(servo.set_angle_calls, 2);
+    zassert_equal(servo.last_angle, 80);
+}
+
+ZTEST(motion, test_previous_angle_is_rewritten_after_failure)
+{
+    FlakyMotorController motor;
+    FlakySteeringServo servo;
+    Motion motion(motor, servo);
+
+    zassert_true(motion.set_angle(80));
+    servo.failures = 1;
+    zassert_false(motion.set_angle(120));
+    zassert_true(motion.set_angle(80));
+    zassert_equal(servo.set_angle_calls, 3);
     zassert_equal(servo.last_angle, 80);
 }
 
