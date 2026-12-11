@@ -25,7 +25,7 @@ Guidance for AI-assisted (Claude Code) work in this repo — porting wallckr (v1
   - `west build -b nucleo_f401re --shield motherboard_shield --shield x_nucleo_bnrg2a1 --shield buttonled_shield firmware/main`
   - same, with `firmware/bringup` in place of `firmware/main`
   - `west flash`
-- **Shared code:** `firmware/lib/` holds the target-independent logic reused from v1's `lib/` (`Robot`, control, battery/sensing logic, protocol decoding, and the seven interfaces). It must not include Zephyr or board headers, so it can be built by `main`, `bringup` and the Ztest suites alike. Zephyr-specific implementations of the interfaces live in the app that uses them, not in `lib/`.
+- **Shared code:** `firmware/lib/` holds the target-independent logic reused from v1's `lib/` (`Robot`, control, battery/sensing logic, ovladacka protocol decoding, and the seven interfaces). It must not include Zephyr or board headers, so it can be built by `main`, `bringup` and the Ztest suites alike. Zephyr-specific implementations of the interfaces live in the app that uses them, not in `lib/`.
 - **Tests:** Ztest suites live in `firmware/tests/`, run on `native_sim` with `west twister -p native_sim -T firmware/tests`.
 
 ## Language & style
@@ -61,10 +61,11 @@ When a design choice trades simplicity for flexibility, state the tradeoff rathe
 
 - No dynamic allocation on the MCU beyond what Zephyr's kernel objects already use internally — this is the reasoning behind ETL + Minimal C++ Library over full STL.
 - If a hardware detail in the design notes conflicts with the physical board or KiCad schematic, the physical board/schematic wins — flag the discrepancy back rather than guessing which is current.
+- **Not ported: v1's BLE Joystick decoder** (`BLEJoystickDecoder`, removed in #53). A wallckr-z2 decision, not part of v1's PORTING.md: wallckr-z2 only talks to ovladacka (see "BLE communication" below), so it isn't needed. `InputStreamParser` and `JoystickCommand` stay despite their names, because `OvladackaParser` and `ExternalCommandDecoder` use them.
 
 ## Porting reference (from v1's PORTING.md)
 
-Reimplement these seven target-specific interfaces for Zephyr; everything else in v1's `lib/` (control logic, protocol decoding, the `Robot` state machine) is meant to be reused unchanged:
+Reimplement these seven target-specific interfaces for Zephyr; everything else in v1's `lib/` (control logic, protocol decoding, the `Robot` state machine) is meant to be reused unchanged; wallckr-z2 drops one piece of it, the BLE Joystick decoder (see "Notes for the port"):
 
 - `IMotorController`, `ISteeringServo` — currently `lib/MotionArduino` (`<Arduino.h>`, `<Servo.h>`)
 - `IBatterySensor` — currently `lib/BatteryArduino` (Arduino ADC read)
