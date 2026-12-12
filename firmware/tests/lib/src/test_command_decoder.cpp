@@ -19,6 +19,25 @@ void assert_commands_equal(const RobotCommand& expected, const RobotCommand& act
     zassert_equal(actual.enable_automatic_operation, expected.enable_automatic_operation);
 }
 
+// Send one ovladacka command for button ('a' to 'h') `presses` times, each in
+// its own NUS write; return how many calls reported a command.
+int press(char button, int presses, RobotCommand& command)
+{
+    const char in_data[] = { ':', button, '!', '\0' };
+    OvladackaParser parser;
+    int reported = 0;
+
+    for (int i = 0; i < presses; i++) {
+        SimulatedUART uart(in_data);
+        ExternalCommandDecoder decoder(uart, parser);
+        if (decoder.check_external_command(command)) {
+            reported++;
+        }
+    }
+
+    return reported;
+}
+
 } // namespace
 
 ZTEST(command_decoder, test_simulated_uart)
@@ -93,6 +112,136 @@ ZTEST(command_decoder, test_check_external_command_burst_ovladacka)
     }
 
     assert_commands_equal(rob_cmd_expected, rob_cmd_actual);
+}
+
+ZTEST(command_decoder, test_no_command_leaves_command_unchanged)
+{
+    OvladackaParser parser;
+    SimulatedUART uart("xyz");
+    ExternalCommandDecoder decoder(uart, parser);
+
+    RobotCommand actual;
+    RobotCommand expected;
+
+    zassert_false(decoder.check_external_command(actual));
+    // Nothing left to read.
+    zassert_false(decoder.check_external_command(actual));
+
+    assert_commands_equal(expected, actual);
+}
+
+ZTEST(command_decoder, test_speed_down)
+{
+    RobotCommand actual;
+    RobotCommand expected;
+    expected.desired_speed = -SPEED_INCREMENT;
+
+    zassert_equal(press('c', 1, actual), 1);
+
+    assert_commands_equal(expected, actual);
+}
+
+// A press that would go past MAX_SPEED is still reported, but changes nothing.
+ZTEST(command_decoder, test_speed_up_stops_at_max_speed)
+{
+    constexpr int STEPS_TO_MAX = MAX_SPEED / SPEED_INCREMENT;
+    RobotCommand actual;
+    RobotCommand expected;
+    expected.desired_speed = STEPS_TO_MAX * SPEED_INCREMENT;
+
+    zassert_equal(press('a', STEPS_TO_MAX + 1, actual), STEPS_TO_MAX + 1);
+
+    assert_commands_equal(expected, actual);
+}
+
+ZTEST(command_decoder, test_speed_down_stops_at_max_reverse_speed)
+{
+    constexpr int STEPS_TO_MAX = MAX_SPEED / SPEED_INCREMENT;
+    RobotCommand actual;
+    RobotCommand expected;
+    expected.desired_speed = -STEPS_TO_MAX * SPEED_INCREMENT;
+
+    zassert_equal(press('c', STEPS_TO_MAX + 1, actual), STEPS_TO_MAX + 1);
+
+    assert_commands_equal(expected, actual);
+}
+
+ZTEST(command_decoder, test_angle_left)
+{
+    RobotCommand actual;
+    RobotCommand expected;
+    expected.desired_servo_angle = SERVO_CENTER + SERVO_INCREMENT;
+
+    zassert_equal(press('d', 1, actual), 1);
+
+    assert_commands_equal(expected, actual);
+}
+
+ZTEST(command_decoder, test_angle_left_stops_at_max_left)
+{
+    constexpr int STEPS_TO_MAX = (SERVO_MAX_LEFT - SERVO_CENTER) / SERVO_INCREMENT;
+    RobotCommand actual;
+    RobotCommand expected;
+    expected.desired_servo_angle = SERVO_CENTER + STEPS_TO_MAX * SERVO_INCREMENT;
+
+    zassert_equal(press('d', STEPS_TO_MAX + 1, actual), STEPS_TO_MAX + 1);
+
+    assert_commands_equal(expected, actual);
+}
+
+ZTEST(command_decoder, test_angle_right_stops_at_min_right)
+{
+    constexpr int STEPS_TO_MIN = (SERVO_CENTER - SERVO_MIN_RIGHT) / SERVO_INCREMENT;
+    RobotCommand actual;
+    RobotCommand expected;
+    expected.desired_servo_angle = SERVO_CENTER - STEPS_TO_MIN * SERVO_INCREMENT;
+
+    zassert_equal(press('b', STEPS_TO_MIN + 1, actual), STEPS_TO_MIN + 1);
+
+    assert_commands_equal(expected, actual);
+}
+
+// Triangle centers the steering and leaves the speed alone.
+ZTEST(command_decoder, test_triangle_centers_steering)
+{
+    RobotCommand actual;
+    RobotCommand expected;
+    expected.desired_speed = SPEED_INCREMENT;
+
+    press('a', 1, actual);
+    press('d', 2, actual);
+    zassert_equal(press('e', 1, actual), 1);
+
+    assert_commands_equal(expected, actual);
+}
+
+// Circle switches between automatic and manual operation.
+ZTEST(command_decoder, test_circle_toggles_automatic_operation)
+{
+    RobotCommand actual;
+
+    zassert_equal(press('f', 1, actual), 1);
+    zassert_false(actual.enable_automatic_operation);
+
+    zassert_equal(press('f', 1, actual), 1);
+    zassert_true(actual.enable_automatic_operation);
+}
+
+// X and square stop the motor and leave the steering alone.
+ZTEST(command_decoder, test_x_and_square_stop_the_motor)
+{
+    const char buttons[] = { 'g', 'h' };
+    for (char button : buttons) {
+        RobotCommand actual;
+        RobotCommand expected;
+        expected.desired_servo_angle = SERVO_CENTER + SERVO_INCREMENT;
+
+        press('a', 2, actual);
+        press('d', 1, actual);
+        zassert_equal(press(button, 1, actual), 1);
+
+        assert_commands_equal(expected, actual);
+    }
 }
 
 ZTEST_SUITE(command_decoder, NULL, NULL, NULL, NULL, NULL);
