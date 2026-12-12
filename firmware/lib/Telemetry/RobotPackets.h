@@ -17,8 +17,7 @@ enum us_packet_ids : uint8_t {
 /**
  * enum defining all possible IDs of utility packets
  */
-enum util_packet_ids : uint8_t { STATUS_ID = 80,
-    MOTION_CMD_ID = 90 };
+enum util_packet_ids : uint8_t { STATUS_ID = 80 };
 
 /**
  * Structure representing output packet to hold measurements from ultrasound
@@ -82,41 +81,6 @@ struct StatusPacket {
         , battery_voltage_mvdc(battery_voltage)
         , total_current_mA(total_current)
         , motor_current_mA(motor_current)
-    {
-    }
-
-    /**
-     * Serialize packet fields in the wire format. CRC field is reserved for
-     * RobotPrinter.
-     * @param[out] buffer exactly SERIALIZED_SIZE bytes to hold the serialized
-     * packet
-     */
-    void serialize(etl::span<uint8_t, SERIALIZED_SIZE> buffer) const;
-};
-
-/**
- * Structure representing motion command packet -> packet sent back when a
- * motion command is received from user
- */
-struct MotionCommandPacket {
-    static constexpr size_t SERIALIZED_SIZE = 10;
-    uint8_t id = MOTION_CMD_ID;
-    uint32_t tick;
-    uint16_t servo_cmd;
-    int16_t motor_cmd;
-    uint8_t crc = 0;
-    /**
-     * Constructor method
-     * @param[in] tick_ms current system time in ms
-     * @param[in] servo_command desired servo angle in deg
-     * @param[in] motor_command desired motor speed on scale from -255 to 255,
-     * where 255 is full speed and negative numbers mean going backward
-     */
-    MotionCommandPacket(uint32_t tick_ms, uint16_t servo_command,
-        int16_t motor_command)
-        : tick(tick_ms)
-        , servo_cmd(servo_command)
-        , motor_cmd(motor_command)
     {
     }
 

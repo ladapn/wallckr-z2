@@ -20,6 +20,9 @@ firmware/tests/   one Ztest suite per v1 test suite, a fake IRobotIOStream in co
   (`ZephyrMotorController`, `ZephyrUltrasonicSensor`, ...).
 - `lib/Communication/BLEJoystickDecoder.h` and its tests were copied in step 1
   and later removed (#53): wallckr-z2 only talks to ovladacka.
+- `MotionCommandPacket` (packet ID 90 in `lib/Telemetry/RobotPackets.h`) was
+  copied in step 1 and later removed: v1 never sent it, and ovladacka doesn't
+  decode it.
 - `lib/Control/TimeManager.h` and its test are not copied: the control thread
   replaces it (see "Scheduling" in `CLAUDE.md`).
 

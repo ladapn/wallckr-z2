@@ -50,14 +50,3 @@ void StatusPacket::serialize(etl::span<uint8_t, SERIALIZED_SIZE> buffer) const
     writer.append_uint16_le(motor_current_mA);
     writer.append_uint8(0); // CRC is reserved for RobotPrinter - it will be overwritten there
 }
-
-void MotionCommandPacket::serialize(etl::span<uint8_t, SERIALIZED_SIZE> buffer) const
-{
-    PacketWriter writer(buffer);
-    writer.append_uint8(id);
-    writer.append_uint32_le(tick);
-    writer.append_uint16_le(servo_cmd);
-    // cast int16 to uint16 for little-endian bytes
-    writer.append_uint16_le(static_cast<uint16_t>(motor_cmd));
-    writer.append_uint8(0); // CRC is reserved for RobotPrinter - it will be overwritten there
-}
