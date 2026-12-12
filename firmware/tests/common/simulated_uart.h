@@ -3,6 +3,8 @@
 
 #include "IRobotIOStream.h"
 
+#include <string.h>
+
 /**
  * This is a mock uart class created for testing purposes. It contains fixed
  * sized buffer to store characters to be returned during consecutive calls to
@@ -24,6 +26,16 @@ public:
     SimulatedUART(char* in, int len)
     {
         write(etl::span<const uint8_t>(reinterpret_cast<const uint8_t*>(in), len));
+    }
+
+    /**
+     * Constructor method
+     * @param[in] in c-style string to feed internal buffer, without its
+     * terminating '\0'
+     */
+    explicit SimulatedUART(const char* in)
+    {
+        write(etl::span<const uint8_t>(reinterpret_cast<const uint8_t*>(in), strlen(in)));
     }
 
     /**
