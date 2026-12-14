@@ -17,12 +17,21 @@
  * Received bytes are buffered for the control thread, which drains them with
  * available()/read(); each arrival also posts an event so the thread wakes up.
  *
- * Written bytes are collected and sent as few, MTU-sized notifications: a
- * notification goes out when the next write would not fit, and flush() sends
- * the rest. The control thread calls flush() at the end of every wake, so a
- * whole tick's telemetry usually leaves as one notification. ovladacka parses
- * a byte stream, so packet boundaries need not match notifications. Data is
- * dropped while no phone is subscribed.
+ * Written bytes are collected, and flush() moves them to a backlog that a
+ * work item sends as few notifications as the connection's payload allows.
+ * The control thread calls flush() at the end of every wake, so with a
+ * negotiated MTU a whole tick's telemetry leaves as one notification.
+ * ovladacka parses a byte stream, so packet boundaries need not match
+ * notifications. Data is dropped while no phone is subscribed.
+ *
+ * Notifications are sent from the system workqueue, never from the control
+ * thread: from any other thread, the Bluetooth host waits without a timeout
+ * for a free ATT buffer, which on a stalled link would stop the control loop
+ * until the connection times out. On the system workqueue it fails at once
+ * instead; the unsent bytes stay in the backlog and the work item tries
+ * again shortly. Once the backlog is full, new flushes are dropped whole
+ * (telemetry is lossy anyway): dropping the oldest bytes instead would cut
+ * packets in half for ovladacka's parser.
  */
 class ZephyrNusStream : public IRobotIOStream {
     // ovladacka commands are 3 bytes; this holds a burst of them. When full,
@@ -46,8 +55,26 @@ class ZephyrNusStream : public IRobotIOStream {
     atomic_t notifications_enabled = ATOMIC_INIT(0);
     bt_nus_cb nus_callbacks { };
 
+    // Two full notifications: room for a tick's telemetry while the previous
+    // one waits for an ATT buffer.
+    static constexpr size_t BACKLOG_SIZE = 2 * TX_BUFFER_SIZE;
+
     // Only touched by the control thread (write() and flush()).
     etl::vector<uint8_t, TX_BUFFER_SIZE> tx_buffer;
+    size_t dropped_bytes = 0;
+    // Bytes handed from flush() to send_work. Guarded by tx_lock, a mutex for
+    // the same reason as rx_lock. It's never held while sending, and only
+    // for short copies, because the system workqueue may wait on it: flush()
+    // only adds at the back and only send_work removes from the front.
+    k_mutex tx_lock { };
+    etl::circular_buffer<uint8_t, BACKLOG_SIZE> backlog;
+    // The work item, with the stream it belongs to: a standard-layout
+    // struct, so the handler can find it with CONTAINER_OF. Delayable, so a
+    // send that finds the ATT pool full can try again shortly.
+    struct SendWork {
+        k_work_delayable work;
+        ZephyrNusStream* stream;
+    } send_work { };
     // Notification payload the current connection allows, set from the
     // Bluetooth thread when the ATT MTU changes.
     atomic_t max_payload = ATOMIC_INIT(DEFAULT_PAYLOAD);
@@ -56,8 +83,7 @@ class ZephyrNusStream : public IRobotIOStream {
     static void on_received(bt_conn* conn, const void* data, uint16_t length, void* context);
     static void on_notifications_changed(bool enabled, void* context);
     static void on_mtu_updated(bt_conn* conn, uint16_t tx, uint16_t rx);
-
-    bool send(etl::span<const uint8_t> data);
+    static void on_send_work(k_work* work);
 
 public:
     /**
@@ -88,17 +114,19 @@ public:
     size_t write(uint8_t c) override;
 
     /**
-     * Queue data for sending; sends the queued data first if data would not
-     * fit in the same notification.
-     * @return data.size() once queued, 0 if nobody is subscribed (the data is
-     * dropped)
+     * Queue data for sending; flushes the queued data first if data would
+     * not fit.
+     * @return data.size() once queued, 0 if nobody is subscribed or data is
+     * longer than the largest notification (the data is dropped)
      */
     size_t write(etl::span<const uint8_t> data) override;
 
     /**
-     * Send the queued data as one notification. Called by the control thread
+     * Move the queued data to the backlog and have the system workqueue send
+     * it; never blocks on the Bluetooth stack. Called by the control thread
      * at the end of every wake.
-     * @return true if the data was sent or nothing was queued
+     * @return true if the data was handed over or nothing was queued; false
+     * if it was dropped (nobody subscribed, or the backlog is full)
      */
     bool flush();
 
