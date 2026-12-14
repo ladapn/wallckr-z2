@@ -124,7 +124,8 @@ void on_notifications_changed(bool enabled, void*)
 void on_received(bt_conn*, const void* data, uint16_t length, void*)
 {
     link.bytes_received += length;
-    LOG_INF("BLE: received \"%.*s\"", length, static_cast<const char*>(data));
+    // Hex, not text: binary protocols (e.g. Dabble frames) contain 0x00.
+    LOG_HEXDUMP_INF(data, length, "BLE: received");
 }
 
 bt_nus_cb nus_callbacks = {
