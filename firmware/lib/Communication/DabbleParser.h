@@ -30,7 +30,8 @@
  *
  * Dabble asks for the board's identity after connecting (module 0x00,
  * function 0x03); the parser answers it as Dabble's ESP32 library does for an
- * unknown board, so the app doesn't wait for an answer.
+ * unknown board, so the app doesn't wait for an answer. As the request comes
+ * with every connection, it also clears the button state.
  */
 class DabbleParser : public InputStreamParser {
     enum class State : uint8_t {
@@ -89,7 +90,7 @@ class DabbleParser : public InputStreamParser {
         START_OF_FRAME, DABBLE_MODULE, BOARD_ID_REQUEST, 1, 4, 0x05, 1, 5, 1, END_OF_FRAME
     };
 
-    // Frames outside these limits are dropped, as Dabble's library does, so
+    // Frames outside these limits are dropped, as Dabble's ESP32 library does, so
     // a byte read out of place (after RX overflow) can't swallow a long run
     // of frames as a huge argument. Limits from the library, for the two
     // modules read here.
@@ -150,7 +151,9 @@ class DabbleParser : public InputStreamParser {
             // A zero length ends the arguments; a frame without any has one.
             if (byte == 0) {
                 state = State::WAITING_FOR_END;
-            } else if (byte > (module == DABBLE_MODULE ? MAX_DABBLE_ARG_LENGTH : MAX_GAMEPAD_ARG_LENGTH)) {
+            } else if (arg_count == 0
+                || byte > (module == DABBLE_MODULE ? MAX_DABBLE_ARG_LENGTH : MAX_GAMEPAD_ARG_LENGTH)) {
+                // A length when no arguments were announced, or too long.
                 return drop_frame(byte);
             } else {
                 arg_length = byte;
@@ -195,6 +198,10 @@ class DabbleParser : public InputStreamParser {
     JoystickCommand process_frame(IRobotIOStream& stream)
     {
         if (module == DABBLE_MODULE && function == BOARD_ID_REQUEST) {
+            // The app asks this right after connecting. A button held when
+            // the last connection dropped never sent its release, so forget
+            // it: its next press must count.
+            pressed = 0;
             stream.write(BOARD_ID_RESPONSE);
             return JoystickCommand::NO_COMMAND;
         }

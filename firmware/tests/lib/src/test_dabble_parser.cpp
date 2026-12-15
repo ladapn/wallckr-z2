@@ -289,24 +289,45 @@ ZTEST(dabble_parser, test_dropped_frame_keeps_button_state)
     zassert_equal(press_digital(parser, 0x00, 0x01), JoystickCommand::UP);
 }
 
-// Frames outside the library's limits are dropped: an unknown function, more
-// than one argument, or a Gamepad argument longer than 2 bytes. The next
-// frame is still decoded.
+// Frames outside the library's limits are dropped, and the next frame is
+// still decoded. Each case is built so that, without its check, the frame
+// would be read further and swallow the start of the next one (or decode as
+// a command), so the test fails if the check is removed.
 ZTEST(dabble_parser, test_drops_frames_outside_limits)
 {
-    DabbleParser unknown_function;
-    ByteStream unknown_function_stream { S, 0x01, 0x04, 0x01, 0x02, 0x00, 0x01, 0x00, S, 0x01, 0x01, 0x01, 0x02,
-        0x00, 0x02, 0x00 };
-    DabbleParser two_arguments;
-    ByteStream two_arguments_stream { S, 0x01, 0x01, 0x02, 0x02, 0x00, 0x01, 0x01, 0x00, 0x00, S, 0x01, 0x01,
-        0x01, 0x02, 0x00, 0x02, 0x00 };
-    DabbleParser long_argument;
-    ByteStream long_argument_stream { S, 0x01, 0x01, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, S, 0x01, 0x01, 0x01,
-        0x02, 0x00, 0x02, 0x00 };
+    struct {
+        const char* name;
+        ByteStream stream;
+    } cases[] = {
+        // Another module (Terminal): its argument would take the next
+        // frame's 0xFF.
+        { "other module", ByteStream { S, 0x02, 0x01, 0x01, 0x02, S, 0x01, 0x01, 0x01, 0x02, 0x00, 0x02, 0x00 } },
+        // Function 4: the 2-byte argument would take the next frame's 0xFF.
+        { "unknown function",
+            ByteStream { S, 0x01, 0x04, 0x01, 0x02, 0x00, S, 0x01, 0x01, 0x01, 0x02, 0x00, 0x02, 0x00 } },
+        // Two arguments would decode as an UP press.
+        { "two arguments",
+            ByteStream { S, 0x01, 0x01, 0x02, 0x02, 0x00, 0x01, 0x01, 0x00, 0x00, S, 0x01, 0x01, 0x01, 0x02, 0x00,
+                0x02, 0x00 } },
+        // A 3-byte Gamepad argument would decode as an UP press.
+        { "long Gamepad argument",
+            ByteStream { S, 0x01, 0x01, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, S, 0x01, 0x01, 0x01, 0x02, 0x00, 0x02,
+                0x00 } },
+        // A 6-byte Dabble argument would take the whole next frame.
+        { "long Dabble argument",
+            ByteStream { S, 0x00, 0x03, 0x01, 0x06, S, 0x01, 0x01, 0x01, 0x02, 0x00, 0x02, 0x00 } },
+        // No arguments announced, yet a length: would decode as an UP press.
+        { "length without arguments",
+            ByteStream { S, 0x01, 0x01, 0x00, 0x02, 0x00, 0x01, 0x00, S, 0x01, 0x01, 0x01, 0x02, 0x00, 0x02,
+                0x00 } },
+    };
 
-    zassert_equal(unknown_function.decode(unknown_function_stream), JoystickCommand::DOWN);
-    zassert_equal(two_arguments.decode(two_arguments_stream), JoystickCommand::DOWN);
-    zassert_equal(long_argument.decode(long_argument_stream), JoystickCommand::DOWN);
+    for (auto& c : cases) {
+        DabbleParser parser;
+
+        zassert_equal(parser.decode(c.stream), JoystickCommand::DOWN, "%s", c.name);
+        zassert_equal(c.stream.output_length, 0, "%s", c.name);
+    }
 }
 
 // A start byte read as an argument length (bytes lost to RX overflow) drops
@@ -317,6 +338,19 @@ ZTEST(dabble_parser, test_start_byte_as_length_starts_next_frame)
     ByteStream stream { S, 0x01, 0x01, 0x01, S, 0x01, 0x01, 0x01, 0x02, 0x00, 0x02, 0x00 };
 
     zassert_equal(parser.decode(stream), JoystickCommand::DOWN);
+}
+
+// A button held when the link dropped never sends its release. The app's
+// board-ID request on the next connection clears it, so pressing that button
+// again counts.
+ZTEST(dabble_parser, test_board_id_request_clears_held_buttons)
+{
+    DabbleParser parser;
+    ByteStream board_id_request { S, 0x00, 0x03, 0x00, 0x00, 0x00 };
+
+    zassert_equal(press_digital(parser, 0x10, 0x00), JoystickCommand::DOWN_X);
+    zassert_equal(parser.decode(board_id_request), JoystickCommand::NO_COMMAND);
+    zassert_equal(press_digital(parser, 0x10, 0x00), JoystickCommand::DOWN_X);
 }
 
 ZTEST_SUITE(dabble_parser, NULL, NULL, NULL, NULL, NULL);
