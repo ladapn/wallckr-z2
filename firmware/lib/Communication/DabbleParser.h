@@ -26,6 +26,8 @@
  * but wasn't in the previous one; holding it gives a single command, as a tap
  * in ovladacka does. Start and Select have no command.
  *
+ * Frames of other modules (Terminal, Sensors, ...) are dropped unread.
+ *
  * Dabble asks for the board's identity after connecting (module 0x00,
  * function 0x03); the parser answers it as Dabble's ESP32 library does for an
  * unknown board, so the app doesn't wait for an answer.
@@ -82,10 +84,19 @@ class DabbleParser : public InputStreamParser {
     } };
 
     // Dabble's ESP32 library's answer for a board it doesn't know: board
-    // 0x05 ("other"), then three bytes it always sends with it.
+    // 0x05 ("other"), then what look like its version (1.5.1).
     static constexpr etl::array<uint8_t, 10> BOARD_ID_RESPONSE {
         START_OF_FRAME, DABBLE_MODULE, BOARD_ID_REQUEST, 1, 4, 0x05, 1, 5, 1, END_OF_FRAME
     };
+
+    // Frames outside these limits are dropped, as Dabble's library does, so
+    // a byte read out of place (after RX overflow) can't swallow a long run
+    // of frames as a huge argument. Limits from the library, for the two
+    // modules read here.
+    static constexpr uint8_t MAX_FUNCTION = 3;
+    static constexpr uint8_t MAX_ARG_COUNT = 1;
+    static constexpr uint8_t MAX_DABBLE_ARG_LENGTH = 5;
+    static constexpr uint8_t MAX_GAMEPAD_ARG_LENGTH = 2;
 
     State state = State::WAITING_FOR_START;
     uint8_t module = 0;
@@ -113,14 +124,23 @@ class DabbleParser : public InputStreamParser {
             }
             return false;
         case State::WAITING_FOR_MODULE:
+            if (byte != DABBLE_MODULE && byte != GAMEPAD_MODULE) {
+                return drop_frame(byte);
+            }
             module = byte;
             state = State::WAITING_FOR_FUNCTION;
             return false;
         case State::WAITING_FOR_FUNCTION:
+            if (byte > MAX_FUNCTION) {
+                return drop_frame(byte);
+            }
             function = byte;
             state = State::WAITING_FOR_ARG_COUNT;
             return false;
         case State::WAITING_FOR_ARG_COUNT:
+            if (byte > MAX_ARG_COUNT) {
+                return drop_frame(byte);
+            }
             arg_count = byte;
             arg_index = 0;
             first_arg_length = 0;
@@ -130,6 +150,8 @@ class DabbleParser : public InputStreamParser {
             // A zero length ends the arguments; a frame without any has one.
             if (byte == 0) {
                 state = State::WAITING_FOR_END;
+            } else if (byte > (module == DABBLE_MODULE ? MAX_DABBLE_ARG_LENGTH : MAX_GAMEPAD_ARG_LENGTH)) {
+                return drop_frame(byte);
             } else {
                 arg_length = byte;
                 arg_position = 0;
@@ -150,11 +172,19 @@ class DabbleParser : public InputStreamParser {
                 state = State::WAITING_FOR_START;
                 return true;
             }
-            // Not a frame after all; this byte may start the next one.
-            state = (byte == START_OF_FRAME) ? State::WAITING_FOR_MODULE : State::WAITING_FOR_START;
-            return false;
+            return drop_frame(byte);
         }
 
+        return false;
+    }
+
+    /**
+     * Drop the frame being read; the byte that ended it may start the next.
+     * @return false, as no frame was completed
+     */
+    bool drop_frame(uint8_t byte)
+    {
+        state = (byte == START_OF_FRAME) ? State::WAITING_FOR_MODULE : State::WAITING_FOR_START;
         return false;
     }
 

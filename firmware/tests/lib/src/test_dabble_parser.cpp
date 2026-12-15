@@ -267,4 +267,56 @@ ZTEST(dabble_parser, test_returns_after_first_command)
     zassert_equal(stream.available(), 0);
 }
 
+// Priority among several new buttons in one frame: the stops, then the d-pad,
+// then triangle and circle.
+ZTEST(dabble_parser, test_priority_after_stop)
+{
+    DabbleParser square_and_up;
+    DabbleParser up_and_triangle;
+
+    zassert_equal(press_digital(square_and_up, 0x20, 0x01), JoystickCommand::LEFT_SQUARE);
+    zassert_equal(press_digital(up_and_triangle, 0x04, 0x01), JoystickCommand::UP);
+}
+
+// A dropped frame doesn't change the button state, so the next good press is
+// still new.
+ZTEST(dabble_parser, test_dropped_frame_keeps_button_state)
+{
+    DabbleParser parser;
+    ByteStream bad_end { S, 0x01, 0x01, 0x01, 0x02, 0x00, 0x01, 0x07 };
+
+    zassert_equal(parser.decode(bad_end), JoystickCommand::NO_COMMAND);
+    zassert_equal(press_digital(parser, 0x00, 0x01), JoystickCommand::UP);
+}
+
+// Frames outside the library's limits are dropped: an unknown function, more
+// than one argument, or a Gamepad argument longer than 2 bytes. The next
+// frame is still decoded.
+ZTEST(dabble_parser, test_drops_frames_outside_limits)
+{
+    DabbleParser unknown_function;
+    ByteStream unknown_function_stream { S, 0x01, 0x04, 0x01, 0x02, 0x00, 0x01, 0x00, S, 0x01, 0x01, 0x01, 0x02,
+        0x00, 0x02, 0x00 };
+    DabbleParser two_arguments;
+    ByteStream two_arguments_stream { S, 0x01, 0x01, 0x02, 0x02, 0x00, 0x01, 0x01, 0x00, 0x00, S, 0x01, 0x01,
+        0x01, 0x02, 0x00, 0x02, 0x00 };
+    DabbleParser long_argument;
+    ByteStream long_argument_stream { S, 0x01, 0x01, 0x01, 0x03, 0x00, 0x01, 0x00, 0x00, S, 0x01, 0x01, 0x01,
+        0x02, 0x00, 0x02, 0x00 };
+
+    zassert_equal(unknown_function.decode(unknown_function_stream), JoystickCommand::DOWN);
+    zassert_equal(two_arguments.decode(two_arguments_stream), JoystickCommand::DOWN);
+    zassert_equal(long_argument.decode(long_argument_stream), JoystickCommand::DOWN);
+}
+
+// A start byte read as an argument length (bytes lost to RX overflow) drops
+// that frame and starts the next one, rather than swallowing 255 bytes.
+ZTEST(dabble_parser, test_start_byte_as_length_starts_next_frame)
+{
+    DabbleParser parser;
+    ByteStream stream { S, 0x01, 0x01, 0x01, S, 0x01, 0x01, 0x01, 0x02, 0x00, 0x02, 0x00 };
+
+    zassert_equal(parser.decode(stream), JoystickCommand::DOWN);
+}
+
 ZTEST_SUITE(dabble_parser, NULL, NULL, NULL, NULL, NULL);
