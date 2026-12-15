@@ -15,6 +15,7 @@ target_sources(app PRIVATE
     src/test_auto_steering.cpp
     src/test_battery.cpp
     src/test_command_decoder.cpp
+    src/test_dabble_parser.cpp
     src/test_filter.cpp
     src/test_motion.cpp
     src/test_ovladacka_parser.cpp
