@@ -65,7 +65,7 @@ When a design choice trades simplicity for flexibility, state the tradeoff rathe
 
 ## Porting reference (from v1's PORTING.md)
 
-Reimplement these seven target-specific interfaces for Zephyr; everything else in v1's `lib/` (control logic, protocol decoding, the `Robot` state machine) is meant to be reused unchanged; wallckr-z2 drops one piece of it, the BLE Joystick decoder (see "Notes for the port"):
+Reimplement these seven target-specific interfaces for Zephyr; everything else in v1's `lib/` (control logic, protocol decoding, the `Robot` state machine) is meant to be reused unchanged; wallckr-z2 drops two pieces of it: the BLE Joystick decoder (see "Notes for the port") and the unused `MotionCommandPacket`:
 
 - `IMotorController`, `ISteeringServo` — currently `lib/MotionArduino` (`<Arduino.h>`, `<Servo.h>`)
 - `IBatterySensor` — currently `lib/BatteryArduino` (Arduino ADC read)
