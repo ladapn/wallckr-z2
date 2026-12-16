@@ -6,21 +6,23 @@
 
 ZTEST(robot_packets, test_status_packet)
 {
-    const int CURRENT_TICK = 1000;
-    const int BATTERY_VOLTAGE = 100;
-    const int TOTAL_CURRENT = 0;
-    const int MOTOR_CURRENT = 0;
+    // Every byte differs, so a swapped or misplaced byte shows.
+    const uint32_t CURRENT_TICK = 0x04030201;
+    const uint32_t VERSION_ID = 0x08070605;
+    const uint16_t BATTERY_VOLTAGE = 0x0A09;
+    const uint16_t TOTAL_CURRENT = 0x0C0B;
+    const uint16_t MOTOR_CURRENT = 0x0E0D;
     StatusPacket status_packet(CURRENT_TICK, BATTERY_VOLTAGE, TOTAL_CURRENT, MOTOR_CURRENT);
-    status_packet.version_ID = 0xAB;
+    status_packet.version_ID = VERSION_ID;
     // Little endian on the wire, i.e. LSB goes first
     uint8_t expected[] = {
         0x50, // id
-        0xE8, 0x03, 0x00, 0x00, // tick
-        0xAB, 0x00, 0x00, 0x00, // version ID
-        0x64, 0x00, // battery voltage
-        0x00, 0x00, // total current
-        0x00, 0x00, // motor current
-        0x74 // CRC
+        0x01, 0x02, 0x03, 0x04, // tick
+        0x05, 0x06, 0x07, 0x08, // version ID
+        0x09, 0x0A, // battery voltage
+        0x0B, 0x0C, // total current
+        0x0D, 0x0E, // motor current
+        0x5F // CRC: XOR of all the bytes above
     };
 
     SimulatedUART sim_uart;
@@ -39,16 +41,17 @@ ZTEST(robot_packets, test_status_packet)
 ZTEST(robot_packets, test_sonar_packet)
 {
     const int PACKET_ID = 101;
-    const unsigned long CURRENT_TICK = 1000;
-    const unsigned long MEASUREMENT = 0xdeadbeef;
+    // Every byte differs, so a swapped or misplaced byte shows.
+    const uint32_t CURRENT_TICK = 0x11121314;
+    const uint32_t MEASUREMENT = 0xdeadbeef;
 
     SonarPacket sonar_packet(PACKET_ID, CURRENT_TICK, MEASUREMENT);
     // Little endian on the wire, i.e. LSB goes first
     uint8_t expected[] = {
         0x65, // id
-        0xE8, 0x03, 0x00, 0x00, // tick
+        0x14, 0x13, 0x12, 0x11, // tick
         0xEF, 0xBE, 0xAD, 0xDE, // measurement
-        0xAC // CRC
+        0x43 // CRC: XOR of all the bytes above
     };
 
     SimulatedUART sim_uart;
