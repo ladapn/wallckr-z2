@@ -13,7 +13,9 @@ firmware/lib/     v1's target-independent folders, same names: Battery, Control,
                   CMakeLists.txt builds them as a library apps and tests link
 firmware/main/    the vehicle app: prj.conf, CMakeLists.txt, VERSION,
                   src/ with the Zephyr adapters and main.cpp
-firmware/tests/   one Ztest suite per v1 test suite, a fake IRobotIOStream in common/
+firmware/tests/   lib/: one Ztest suite per v1 test suite; main/: main's Zephyr
+                  adapters on native_sim's emulated drivers; a fake
+                  IRobotIOStream in common/
 ```
 
 - Adapters keep v1's naming with `Zephyr` in place of `Arduino`
