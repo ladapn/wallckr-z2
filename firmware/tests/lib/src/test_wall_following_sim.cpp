@@ -21,24 +21,30 @@
  * model of the car past walls, one 100 ms tick at a time.
  *
  * The model is deliberately crude: it checks how the control loop behaves as
- * a whole, not the real car, so the tests use loose bounds. Its numbers are
- * assumptions, not measurements:
+ * a whole, not the real car, so the tests use loose bounds. The car's
+ * wheelbase (14 cm) and track (13 cm front, 15 cm rear) are measured; the
+ * rest are assumptions:
  * - the car turns about a pivot point (the rear axle) along a path whose
  *   curvature is proportional to the servo's offset from center; full left
- *   lock gives AutoSteering's TURNING_RADIUS_CM (15 cm), and the same per
- *   degree to the right;
- * - the three distance sensors sit together SENSOR_OFFSET_CM ahead of the
- *   pivot, each measuring along a ray (no beam width) as NewPing reads it:
- *   whole cm, and no wall within 200 cm reads as 200. Without that offset
- *   the loop never settles: a reading ahead of the pivot also says where the
- *   car is heading, which is the damping a distance-only controller needs;
+ *   lock gives AutoSteering's TURNING_RADIUS_CM (15 cm, a 43 degree lock on
+ *   the 14 cm wheelbase), and the same per degree to the right;
+ * - the three distance sensors sit together on the front axle, a wheelbase
+ *   ahead of the pivot, each measuring along a ray (no beam width) as NewPing
+ *   reads it: whole cm, and no wall within 200 cm reads as 200. Without that
+ *   offset the loop never settles: a reading ahead of the pivot also says
+ *   where the car is heading, which is the damping a distance-only
+ *   controller needs;
  * - speed is proportional to the motor command, full speed (255) being about
  *   100 cm/s (the GM37's 300 rpm on a wheel about 6.4 cm across).
  *
- * Varying these, the loop settles, and turns the corner, for sensor offsets
- * from about 20 cm and full-lock radii up to about 30 cm at up to two speed
- * steps (~40 cm/s), but oscillates when faster. With wider radii the corner
- * turn, which starts 40 cm from the wall ahead, runs into it.
+ * Varying these, the tests also pass with the sensors 17 cm ahead of the
+ * pivot and with a 20 cm full-lock radius (a 35 degree lock), at one or two
+ * speed steps. With the sensors 10 cm ahead it oscillates at two speed
+ * steps, with them at the pivot it never settles, and at three speed steps
+ * (~59 cm/s) it oscillates unless the sensors are about 30 cm ahead. With
+ * the sensors 20 cm ahead, the corner still works up to full-lock radii of
+ * about 30 cm; wider, the corner turn, which starts 40 cm from the wall
+ * ahead, runs into it.
  */
 
 namespace {
@@ -60,7 +66,8 @@ constexpr uint32_t TICK_MS = 100;
 constexpr float TICK_S = TICK_MS / 1000.0f;
 constexpr int SUBSTEPS = 10;
 constexpr float FULL_LOCK_RADIUS_CM = 15.0f;
-constexpr float SENSOR_OFFSET_CM = 20.0f;
+constexpr float WHEELBASE_CM = 14.0f;
+constexpr float SENSOR_OFFSET_CM = WHEELBASE_CM;
 constexpr float FULL_SPEED_CM_PER_S = 100.0f;
 constexpr float PI = 3.14159265f;
 
@@ -349,8 +356,8 @@ struct Run {
 // Settled means within 3 cm of the setpoint: the regulator ignores errors up
 // to INSENSITIV_CM (2 cm), and readings are whole cm.
 constexpr float SETTLED_TOLERANCE_CM = 3;
-// The car stays clear of the wall: half of a car about 20 cm wide, with no
-// margin to spare beyond it.
+// The car stays clear of the wall: half its 15 cm rear track plus a tyre,
+// with no margin to spare beyond it.
 constexpr float MIN_SAFE_CLEARANCE_CM = 10;
 constexpr float HEADING_TOLERANCE_DEGREES = 5;
 
