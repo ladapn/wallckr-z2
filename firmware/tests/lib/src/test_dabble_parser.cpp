@@ -6,9 +6,8 @@
 namespace {
 
 /**
- * Byte stream for the Dabble tests: reads back the bytes it was given (0xFF
- * included, unlike SimulatedUART's char buffer) and keeps what the parser
- * writes separately.
+ * Byte stream for the Dabble tests: reads back the bytes it was given, -1
+ * once they run out, and keeps what the parser writes separately.
  */
 class ByteStream : public IRobotIOStream {
     etl::array<uint8_t, 64> input { };
