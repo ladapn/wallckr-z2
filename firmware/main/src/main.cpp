@@ -140,12 +140,15 @@ int main()
         // is lost.
         uint32_t events = k_event_wait_safe(&control_events, TICK_EVENT | COMMAND_EVENT, false, K_FOREVER);
 
-        // Each call applies at most one command; drain them all now rather
-        // than leaving the rest for the next tick. This always ends:
-        // bytes only arrive from the Bluetooth RX thread, which has a lower
-        // priority than this one (CONFIG_BT_RX_PRIO > CONFIG_MAIN_THREAD_PRIORITY)
-        // and so can't add any while the loop runs.
-        while (nus_stream.available() > 0) {
+        // Each call applies at most one command; drain the bytes that are
+        // there now rather than leaving them for the next tick. The
+        // Bluetooth RX thread has a higher priority than this one, so bytes
+        // can arrive while the loop runs. Each call reads at least one byte,
+        // so as many calls as there were bytes read them all; bytes that
+        // arrived meanwhile posted another COMMAND event, so the next wait
+        // returns at once for them. That keeps the loop finite even if bytes
+        // keep coming.
+        for (int calls = nus_stream.available(); calls > 0 && nus_stream.available() > 0; calls--) {
             robot.check_external_command();
         }
 
