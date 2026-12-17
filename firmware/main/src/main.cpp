@@ -17,6 +17,7 @@
 
 #include <etl/array.h>
 #include <zephyr/app_version.h>
+#include <zephyr/drivers/watchdog.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
@@ -32,6 +33,13 @@ constexpr uint32_t COMMAND_EVENT = BIT(1);
 // and 1000 ms).
 constexpr k_timeout_t TICK_PERIOD = K_MSEC(100);
 constexpr uint32_t STATUS_CHECK_TICKS = 10;
+
+// A hung control thread resets the MCU after this long without a tick; the
+// reset re-runs init, which stops the motor first. Several ticks, so a slow
+// tick (three out-of-range sensors plus a status check) never trips it. The
+// IWDG runs from the LSI (17-47 kHz on the F401, 32 kHz nominal), so the real
+// timeout is anywhere from ~340 to ~940 ms.
+constexpr uint32_t WATCHDOG_TIMEOUT_MS = 500;
 
 // v1's NewPing maximum; a timeout reads as this distance.
 constexpr unsigned int MAX_DISTANCE_CM = 200;
@@ -63,6 +71,28 @@ k_timer tick_timer;
 void on_tick(k_timer*)
 {
     k_event_post(&control_events, TICK_EVENT);
+}
+
+const device* const watchdog = DEVICE_DT_GET(DT_NODELABEL(iwdg));
+
+// Start the watchdog; it can't be stopped again. channel is what wdt_feed()
+// takes.
+int start_watchdog(int& channel)
+{
+    if (!device_is_ready(watchdog)) {
+        return -ENODEV;
+    }
+    const wdt_timeout_cfg config {
+        .window = { .min = 0, .max = WATCHDOG_TIMEOUT_MS },
+        .callback = nullptr,
+        .flags = WDT_FLAG_RESET_SOC,
+    };
+    channel = wdt_install_timeout(watchdog, &config);
+    if (channel < 0) {
+        return channel;
+    }
+    // Paused while a debugger halts the core, so stepping doesn't reset it.
+    return wdt_setup(watchdog, WDT_OPT_PAUSE_HALTED_BY_DBG);
 }
 
 bool init_ok(int ret, const char* what)
@@ -106,12 +136,16 @@ int main()
 
     // The motor first, so it is stopped as early as possible, then the LEDs,
     // so that any failure, the motor's included, can be shown on LED_ERR.
+    int watchdog_channel = 0;
     bool motor_ok = init_ok(motor_controller.init(), "motor");
     bool leds_ok = init_ok(robot_indicators.init(), "LEDs");
     if (!motor_ok || !leds_ok || !init_ok(steering_servo.init(), "servo")
         || !init_ok(sonar_front.init(), "front sensor") || !init_ok(sonar_right_front.init(), "right front sensor")
         || !init_ok(sonar_right_center.init(), "right sensor") || !init_ok(battery_sensor.init(), "battery sensor")
-        || !init_ok(current_sensor.init(), "current sensor") || !init_ok(nus_stream.init(), "Bluetooth")) {
+        || !init_ok(current_sensor.init(), "current sensor") || !init_ok(nus_stream.init(), "Bluetooth")
+        // Last, so a failure above leaves the robot showing LED_ERR rather
+        // than resetting over and over.
+        || !init_ok(start_watchdog(watchdog_channel), "watchdog")) {
         // Without a serial console, a steady LED_ERR is the only sign.
         if (leds_ok) {
             robot_indicators.indicate_init_failure();
@@ -159,6 +193,7 @@ int main()
         }
 
         if (events & TICK_EVENT) {
+            wdt_feed(watchdog, watchdog_channel);
             uint32_t now_ms = k_uptime_get_32();
             if (tick % STATUS_CHECK_TICKS == 0) {
                 robot.perform_status_check(now_ms);
