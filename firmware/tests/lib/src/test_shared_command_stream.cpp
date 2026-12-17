@@ -61,6 +61,30 @@ public:
     }
 };
 
+/**
+ * Stream that never runs dry, as if bytes kept arriving while they're read:
+ * it reports one byte available and has another each time one is read. It
+ * gives up after a while so that a decoder that waits for it to run dry
+ * fails the test rather than hanging it.
+ */
+class EndlessStream : public IRobotIOStream {
+    static constexpr int GIVE_UP_AFTER = 1000;
+
+public:
+    int bytes_read = 0;
+
+    int available() override { return bytes_read < GIVE_UP_AFTER ? 1 : 0; }
+
+    int read() override
+    {
+        bytes_read++;
+        return 'x';
+    }
+
+    size_t write(uint8_t) override { return 0; }
+    size_t write(etl::span<const uint8_t>) override { return 0; }
+};
+
 } // namespace
 
 ZTEST(shared_command_stream, test_decodes_ovladacka)
@@ -191,6 +215,20 @@ ZTEST(shared_command_stream, test_earlier_parser_wins_on_same_byte)
     zassert_true(decoder.check_external_command(command));
     zassert_equal(command.desired_speed, SPEED_INCREMENT);
     zassert_equal(second.bytes_fed, 1);
+}
+
+// A call reads only the bytes there when it starts, so it ends even if bytes
+// keep arriving without forming a command.
+ZTEST(shared_command_stream, test_ends_while_bytes_keep_arriving)
+{
+    EndlessStream stream;
+    OvladackaParser ovladacka;
+    InputStreamParser* parsers[] = { &ovladacka };
+    ExternalCommandDecoder decoder(stream, parsers);
+    RobotCommand command;
+
+    zassert_false(decoder.check_external_command(command));
+    zassert_equal(stream.bytes_read, 1);
 }
 
 ZTEST_SUITE(shared_command_stream, NULL, NULL, NULL, NULL, NULL);
