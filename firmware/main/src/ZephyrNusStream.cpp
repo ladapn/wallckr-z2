@@ -34,9 +34,9 @@ void start_advertising(k_work*)
 
 K_WORK_DEFINE(advertising_work, start_advertising);
 
-// The stream that the GATT MTU callback, which has no context pointer,
-// reports to. There is one NUS stream.
-ZephyrNusStream* mtu_listener = nullptr;
+// The stream that the GATT MTU and connection callbacks, which have no
+// context pointer, report to. There is one NUS stream.
+ZephyrNusStream* listener = nullptr;
 
 void on_connected(bt_conn*, uint8_t error)
 {
@@ -50,9 +50,8 @@ void on_connected(bt_conn*, uint8_t error)
 void on_disconnected(bt_conn*, uint8_t reason)
 {
     LOG_INF("BLE: disconnected (0x%02x)", reason);
-    // The next connection starts at the default ATT MTU again.
-    if (mtu_listener) {
-        mtu_listener->reset_max_payload();
+    if (listener) {
+        listener->on_disconnected();
     }
 }
 
@@ -105,8 +104,8 @@ void ZephyrNusStream::on_mtu_updated(bt_conn*, uint16_t tx, uint16_t)
     if (payload > TX_BUFFER_SIZE) {
         payload = TX_BUFFER_SIZE;
     }
-    if (mtu_listener) {
-        atomic_set(&mtu_listener->max_payload, payload);
+    if (listener) {
+        atomic_set(&listener->max_payload, payload);
     }
     LOG_INF("BLE: notification payload %u bytes", payload);
 }
@@ -162,7 +161,7 @@ int ZephyrNusStream::init()
     send_work.stream = this;
     k_work_init_delayable(&send_work.work, on_send_work);
 
-    mtu_listener = this;
+    listener = this;
     gatt_callbacks.att_mtu_updated = on_mtu_updated;
     bt_gatt_cb_register(&gatt_callbacks);
 
@@ -207,7 +206,10 @@ size_t ZephyrNusStream::write(uint8_t c)
 
 size_t ZephyrNusStream::write(etl::span<const uint8_t> data)
 {
-    if (data.empty() || !atomic_get(&notifications_enabled)) {
+    if (data.empty()) {
+        return 0;
+    }
+    if (!atomic_get(&notifications_enabled)) {
         tx_buffer.clear();
         return 0;
     }
