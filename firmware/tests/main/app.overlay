@@ -2,7 +2,8 @@
  * native_sim stand-ins for the motherboard shield's devices, on Zephyr's
  * emulated drivers. Copied from the shield: gain, reference and 12-bit
  * resolution of its ADC channels (not the acquisition time, which the
- * emulator ignores), and the current sense values. Keep them in step.
+ * emulator ignores), the current sense values and the ultrasonic pin flags.
+ * Keep them in step.
  *
  * On the board, ADC_REF_INTERNAL is VDDA, nominally 3.3 V and measured at
  * runtime through VREFINT; the emulator uses a fixed 3300 mV.
@@ -23,6 +24,13 @@
 		sense-resistor-milli-ohms = <100>;
 		sense-gain-mult = <33>;
 		sense-gain-div = <2>;
+	};
+
+	/* An HY-SRF05 (HC-SR04 timing), as the shield's ultrasonic1..4. */
+	ultrasonic: ultrasonic {
+		compatible = "hc-sr04";
+		trigger-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
+		echo-gpios = <&gpio0 3 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>;
 	};
 };
 

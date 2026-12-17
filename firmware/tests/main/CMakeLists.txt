@@ -16,8 +16,10 @@ target_include_directories(app PRIVATE ${MAIN_SRC})
 
 target_sources(app PRIVATE
     ${MAIN_SRC}/ZephyrAnalogSensors.cpp
+    ${MAIN_SRC}/ZephyrUltrasonicSensor.cpp
     src/log_module.cpp
     src/test_analog_sensors.cpp
+    src/test_ultrasonic_sensor.cpp
 )
 
 # The minimal C++ library has no STL headers; ETL must not reach for them.

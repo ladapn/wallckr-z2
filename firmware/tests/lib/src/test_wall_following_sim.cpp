@@ -283,7 +283,8 @@ class Simulation {
         REGULATOR_ACTION_LIMIT_BOTTOM };
     OvladackaParser parser;
     SimulatedUART commands;
-    ExternalCommandDecoder decoder { commands, parser };
+    InputStreamParser* parsers[1] { &parser };
+    ExternalCommandDecoder decoder { commands, parsers };
     NoIndicators indicators;
     uint32_t now_ms = 0;
 
