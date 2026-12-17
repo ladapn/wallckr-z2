@@ -29,7 +29,8 @@ int press(char button, int presses, RobotCommand& command)
 
     for (int i = 0; i < presses; i++) {
         SimulatedUART uart(in_data);
-        ExternalCommandDecoder decoder(uart, parser);
+        InputStreamParser* parsers[] = { &parser };
+        ExternalCommandDecoder decoder(uart, parsers);
         if (decoder.check_external_command(command)) {
             reported++;
         }
@@ -59,7 +60,8 @@ ZTEST(command_decoder, test_check_external_command_speed_ovladacka)
     OvladackaParser in_parser;
     char in_data[] = ":a!";
     SimulatedUART sim_uart(in_data, sizeof(in_data) / sizeof(char));
-    ExternalCommandDecoder ext_comm_dec(sim_uart, in_parser);
+    InputStreamParser* parsers[] = { &in_parser };
+    ExternalCommandDecoder ext_comm_dec(sim_uart, parsers);
 
     RobotCommand rob_cmd_actual;
     RobotCommand rob_cmd_expected;
@@ -76,7 +78,8 @@ ZTEST(command_decoder, test_check_external_command_angle_ovladacka)
     OvladackaParser in_parser;
     char in_data[] = ":b!";
     SimulatedUART sim_uart(in_data, sizeof(in_data) / sizeof(char));
-    ExternalCommandDecoder ext_comm_dec(sim_uart, in_parser);
+    InputStreamParser* parsers[] = { &in_parser };
+    ExternalCommandDecoder ext_comm_dec(sim_uart, parsers);
 
     RobotCommand rob_cmd_actual;
     RobotCommand rob_cmd_expected;
@@ -96,7 +99,8 @@ ZTEST(command_decoder, test_check_external_command_burst_ovladacka)
     char in_data[] = ":a!:a!:b!";
     // Without the trailing '\0', which is not part of the stream.
     SimulatedUART sim_uart(in_data, sizeof(in_data) - 1);
-    ExternalCommandDecoder ext_comm_dec(sim_uart, in_parser);
+    InputStreamParser* parsers[] = { &in_parser };
+    ExternalCommandDecoder ext_comm_dec(sim_uart, parsers);
 
     RobotCommand rob_cmd_actual;
     RobotCommand rob_cmd_expected;
@@ -118,7 +122,8 @@ ZTEST(command_decoder, test_no_command_leaves_command_unchanged)
 {
     OvladackaParser parser;
     SimulatedUART uart("xyz");
-    ExternalCommandDecoder decoder(uart, parser);
+    InputStreamParser* parsers[] = { &parser };
+    ExternalCommandDecoder decoder(uart, parsers);
 
     RobotCommand actual;
     RobotCommand expected;

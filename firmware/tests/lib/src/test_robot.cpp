@@ -144,8 +144,8 @@ ZTEST(robot, test_perform_status_check_battery_ok_does_not_warn)
 
     SimulatedUART command_stream;
     OvladackaParser command_parser;
-    ExternalCommandDecoder external_command_decoder(command_stream,
-        command_parser);
+    InputStreamParser* parsers[] = { &command_parser };
+    ExternalCommandDecoder external_command_decoder(command_stream, parsers);
 
     StubRobotIndicators indicators;
 
@@ -185,8 +185,8 @@ ZTEST(robot, test_perform_status_check_battery_dead_disables_motion_and_sensing)
 
     SimulatedUART command_stream;
     OvladackaParser command_parser;
-    ExternalCommandDecoder external_command_decoder(command_stream,
-        command_parser);
+    InputStreamParser* parsers[] = { &command_parser };
+    ExternalCommandDecoder external_command_decoder(command_stream, parsers);
 
     StubRobotIndicators indicators;
 
@@ -244,8 +244,8 @@ ZTEST(robot, test_perform_automatic_action_updates_command_when_automatic)
 
     SimulatedUART command_stream;
     OvladackaParser command_parser;
-    ExternalCommandDecoder external_command_decoder(command_stream,
-        command_parser);
+    InputStreamParser* parsers[] = { &command_parser };
+    ExternalCommandDecoder external_command_decoder(command_stream, parsers);
 
     StubRobotIndicators indicators;
 
@@ -297,8 +297,8 @@ ZTEST(robot, test_perform_automatic_action_ignored_when_manual)
     char in_data[] = ":f!";
     SimulatedUART command_stream(in_data, sizeof(in_data) / sizeof(char));
     OvladackaParser command_parser;
-    ExternalCommandDecoder external_command_decoder(command_stream,
-        command_parser);
+    InputStreamParser* parsers[] = { &command_parser };
+    ExternalCommandDecoder external_command_decoder(command_stream, parsers);
 
     StubRobotIndicators indicators;
 
@@ -345,8 +345,8 @@ ZTEST(robot, test_check_external_command_speed_applies_through_motion)
     char in_data[] = ":a!";
     SimulatedUART command_stream(in_data, sizeof(in_data) / sizeof(char));
     OvladackaParser command_parser;
-    ExternalCommandDecoder external_command_decoder(command_stream,
-        command_parser);
+    InputStreamParser* parsers[] = { &command_parser };
+    ExternalCommandDecoder external_command_decoder(command_stream, parsers);
 
     StubRobotIndicators indicators;
 

@@ -1,7 +1,23 @@
 #include "OvladackaParser.h"
-#include "simulated_uart.h"
 
 #include <zephyr/ztest.h>
+
+namespace {
+// Feed every character of input to the parser; return the first command it
+// decoded, or NO_COMMAND.
+JoystickCommand feed(OvladackaParser& parser, const char* input)
+{
+    auto first = JoystickCommand::NO_COMMAND;
+    for (const char* c = input; *c != '\0'; c++) {
+        auto command = parser.feed(static_cast<uint8_t>(*c));
+        if (first == JoystickCommand::NO_COMMAND) {
+            first = command;
+        }
+    }
+    return first;
+}
+
+} // namespace
 
 ZTEST(ovladacka_parser, test_decodes_every_button)
 {
@@ -21,9 +37,8 @@ ZTEST(ovladacka_parser, test_decodes_every_button)
 
     for (const auto& c : cases) {
         OvladackaParser parser;
-        SimulatedUART uart(c.input);
 
-        zassert_equal(parser.decode(uart), c.command, "input %s", c.input);
+        zassert_equal(feed(parser, c.input), c.command, "input %s", c.input);
     }
 }
 
@@ -32,10 +47,7 @@ ZTEST(ovladacka_parser, test_skips_bytes_before_start)
     OvladackaParser parser;
     // The stray "a!" differs from the command after ':', so decoding it
     // would show.
-    SimulatedUART uart("xa!:b!");
-
-    zassert_equal(parser.decode(uart), JoystickCommand::RIGHT);
-    zassert_equal(uart.available(), 0);
+    zassert_equal(feed(parser, "xa!:b!"), JoystickCommand::RIGHT);
 }
 
 // Only 'a' to 'h' are commands; anything else drops the packet.
@@ -45,27 +57,23 @@ ZTEST(ovladacka_parser, test_rejects_command_outside_a_to_h)
 
     for (const char* input : inputs) {
         OvladackaParser parser;
-        SimulatedUART uart(input);
 
-        zassert_equal(parser.decode(uart), JoystickCommand::NO_COMMAND, "input %s", input);
-        zassert_equal(uart.available(), 0, "input %s", input);
+        zassert_equal(feed(parser, input), JoystickCommand::NO_COMMAND, "input %s", input);
     }
 }
 
 ZTEST(ovladacka_parser, test_recovers_after_rejected_command)
 {
     OvladackaParser parser;
-    SimulatedUART uart(":z!:b!");
 
-    zassert_equal(parser.decode(uart), JoystickCommand::RIGHT);
+    zassert_equal(feed(parser, ":z!:b!"), JoystickCommand::RIGHT);
 }
 
 ZTEST(ovladacka_parser, test_drops_command_without_ack)
 {
     OvladackaParser parser;
-    SimulatedUART uart(":a?:b!");
 
-    zassert_equal(parser.decode(uart), JoystickCommand::RIGHT);
+    zassert_equal(feed(parser, ":a?:b!"), JoystickCommand::RIGHT);
 }
 
 // A start character in the middle of a packet doesn't start a new one: it is
@@ -77,10 +85,8 @@ ZTEST(ovladacka_parser, test_start_char_mid_packet_drops_next_command)
 
     for (const char* input : inputs) {
         OvladackaParser parser;
-        SimulatedUART uart(input);
 
-        zassert_equal(parser.decode(uart), JoystickCommand::NO_COMMAND, "input %s", input);
-        zassert_equal(uart.available(), 0, "input %s", input);
+        zassert_equal(feed(parser, input), JoystickCommand::NO_COMMAND, "input %s", input);
     }
 }
 
@@ -89,23 +95,19 @@ ZTEST(ovladacka_parser, test_start_char_mid_packet_drops_next_command)
 ZTEST(ovladacka_parser, test_decodes_command_split_across_writes)
 {
     OvladackaParser parser;
-    SimulatedUART first_write(":a");
-    SimulatedUART second_write("!");
 
-    zassert_equal(parser.decode(first_write), JoystickCommand::NO_COMMAND);
-    zassert_equal(parser.decode(second_write), JoystickCommand::UP);
+    zassert_equal(feed(parser, ":a"), JoystickCommand::NO_COMMAND);
+    zassert_equal(feed(parser, "!"), JoystickCommand::UP);
 }
 
-// At most 10 bytes per call, so a long stream can't hold up the control
-// thread; the rest waits for the next call.
-ZTEST(ovladacka_parser, test_reads_at_most_ten_bytes_per_call)
+// The command comes with its ACK byte, not before.
+ZTEST(ovladacka_parser, test_command_completes_on_ack)
 {
     OvladackaParser parser;
-    SimulatedUART uart("0123456789:a!");
 
-    zassert_equal(parser.decode(uart), JoystickCommand::NO_COMMAND);
-    zassert_equal(uart.available(), 3);
-    zassert_equal(parser.decode(uart), JoystickCommand::UP);
+    zassert_equal(parser.feed(':'), JoystickCommand::NO_COMMAND);
+    zassert_equal(parser.feed('a'), JoystickCommand::NO_COMMAND);
+    zassert_equal(parser.feed('!'), JoystickCommand::UP);
 }
 
 ZTEST_SUITE(ovladacka_parser, NULL, NULL, NULL, NULL, NULL);

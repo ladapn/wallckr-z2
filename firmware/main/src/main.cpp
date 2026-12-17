@@ -15,6 +15,7 @@
 #include "ZephyrSteeringServo.h"
 #include "ZephyrUltrasonicSensor.h"
 
+#include <etl/array.h>
 #include <zephyr/app_version.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
@@ -122,7 +123,8 @@ int main()
         battery_sensor, current_sensor, ble_out, BATTERY_PACK_CUTOFF_mVDC, BATTERY_HYSTERESIS_mVDC);
     Motion robot_motion(motor_controller, steering_servo);
     OvladackaParser ovladacka_parser;
-    ExternalCommandDecoder external_command_decoder(nus_stream, ovladacka_parser);
+    etl::array<InputStreamParser*, 1> command_parsers { &ovladacka_parser };
+    ExternalCommandDecoder external_command_decoder(nus_stream, command_parsers);
     ExpFilter<int, FILTER_N> servo_cmd_filter;
     Regulator_P<int> side_distance_regulator(K_GAIN, RIGHT_DISTANCE_SETPOINT_CM, INSENSITIV_CM,
         REGULATOR_ACTION_LIMIT_UP, REGULATOR_ACTION_LIMIT_BOTTOM);
@@ -138,8 +140,8 @@ int main()
         // is lost.
         uint32_t events = k_event_wait_safe(&control_events, TICK_EVENT | COMMAND_EVENT, false, K_FOREVER);
 
-        // The parser takes at most 10 bytes per call; drain them all now
-        // rather than leaving the rest for the next tick. This always ends:
+        // Each call applies at most one command; drain them all now rather
+        // than leaving the rest for the next tick. This always ends:
         // bytes only arrive from the Bluetooth RX thread, which has a lower
         // priority than this one (CONFIG_BT_RX_PRIO > CONFIG_MAIN_THREAD_PRIORITY)
         // and so can't add any while the loop runs.

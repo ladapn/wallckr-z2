@@ -99,6 +99,8 @@ class DabbleParser : public InputStreamParser {
     static constexpr uint8_t MAX_DABBLE_ARG_LENGTH = 5;
     static constexpr uint8_t MAX_GAMEPAD_ARG_LENGTH = 2;
 
+    IRobotIOStream& replies;
+
     State state = State::WAITING_FOR_START;
     uint8_t module = 0;
     uint8_t function = 0;
@@ -195,14 +197,14 @@ class DabbleParser : public InputStreamParser {
      * Act on a complete frame
      * @return the command it carries, if any
      */
-    JoystickCommand process_frame(IRobotIOStream& stream)
+    JoystickCommand process_frame()
     {
         if (module == DABBLE_MODULE && function == BOARD_ID_REQUEST) {
             // The app asks this right after connecting. A button held when
             // the last connection dropped never sent its release, so forget
             // it: its next press must count.
             pressed = 0;
-            stream.write(BOARD_ID_RESPONSE);
+            replies.write(BOARD_ID_RESPONSE);
             return JoystickCommand::NO_COMMAND;
         }
 
@@ -230,29 +232,25 @@ class DabbleParser : public InputStreamParser {
 
 public:
     /**
-     * Decode Dabble Gamepad frames into JoystickCommand format
-     * @param input_stream stream to receive frames from; the answer to a
-     * board-ID request is written to it
-     * @return the first command decoded, or JoystickCommand::NO_COMMAND if no
-     * frame with a newly pressed button was present; bytes after that frame
-     * stay in the stream for the next call
+     * @param[in] replies stream to write the answer to the app's board-ID
+     * request to (the stream the frames come from)
      */
-    JoystickCommand decode(IRobotIOStream& input_stream) override
+    explicit DabbleParser(IRobotIOStream& replies)
+        : replies(replies)
     {
-        while (input_stream.available()) {
-            int current = input_stream.read();
-            if (current < 0) {
-                break;
-            }
+    }
 
-            if (take(static_cast<uint8_t>(current))) {
-                auto command = process_frame(input_stream);
-                if (command != JoystickCommand::NO_COMMAND) {
-                    return command;
-                }
-            }
+    /**
+     * Take the next byte of a Dabble frame
+     * @param byte the byte read
+     * @return the command of the frame this byte completes, if it newly
+     * presses a button, or JoystickCommand::NO_COMMAND
+     */
+    JoystickCommand feed(uint8_t byte) override
+    {
+        if (take(byte)) {
+            return process_frame();
         }
-
         return JoystickCommand::NO_COMMAND;
     }
 };

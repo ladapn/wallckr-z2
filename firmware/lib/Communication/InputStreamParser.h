@@ -3,8 +3,6 @@
 
 #include <stdint.h>
 
-class IRobotIOStream;
-
 enum class JoystickCommand : uint8_t {
     NO_COMMAND = 0,
     UP,
@@ -18,7 +16,9 @@ enum class JoystickCommand : uint8_t {
 };
 
 /**
- * Interface for decoding information coming from user to robot
+ * Interface for decoding information coming from user to robot. A parser is
+ * fed the command stream one byte at a time and keeps its state between
+ * bytes, so ExternalCommandDecoder can read one stream with several parsers.
  */
 class InputStreamParser {
     const int MIN_ALLOWED_CHAR = 'a';
@@ -28,9 +28,11 @@ public:
     virtual ~InputStreamParser() = default;
 
     /**
-     * Decode data coming from user to robot
+     * Take the next byte of the command stream
+     * @param byte the byte read
+     * @return the command this byte completes, or JoystickCommand::NO_COMMAND
      */
-    virtual JoystickCommand decode(IRobotIOStream& input_stream) = 0;
+    virtual JoystickCommand feed(uint8_t byte) = 0;
 
 protected:
     bool is_allowed_cmd_char(char in)
