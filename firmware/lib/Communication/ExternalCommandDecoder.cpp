@@ -6,7 +6,9 @@
 bool ExternalCommandDecoder::check_external_command(
     RobotCommand& robot_command)
 {
-    while (cmd_stream.available() > 0) {
+    // Only the bytes there when the call starts, so it ends even if bytes
+    // keep arriving; later ones wait for the next call.
+    for (int pending = cmd_stream.available(); pending > 0; pending--) {
         int current = cmd_stream.read();
         if (current < 0) {
             break;

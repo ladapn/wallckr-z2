@@ -34,7 +34,8 @@ public:
     /**
      * Read the stream up to and including the next external command, if
      * any, and update the impacted fields of robot_command structure. Bytes
-     * after that command stay in the stream for the next call.
+     * after that command, and bytes that arrive during the call, stay in
+     * the stream for the next call.
      * @param[out] robot_command structure to hold extracted robot command
      * (desired speed, steering angle etc)
      * @return true if there was a command and thus if any of the fields were
