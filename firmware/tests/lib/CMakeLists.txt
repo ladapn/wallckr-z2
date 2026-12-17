@@ -22,6 +22,7 @@ target_sources(app PRIVATE
     src/test_regulator.cpp
     src/test_robot.cpp
     src/test_robot_packets.cpp
+    src/test_shared_command_stream.cpp
     src/test_telemetry_stream.cpp
     src/test_wall_following_sim.cpp
 )
