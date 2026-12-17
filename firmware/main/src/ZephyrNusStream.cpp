@@ -207,7 +207,10 @@ size_t ZephyrNusStream::write(uint8_t c)
 
 size_t ZephyrNusStream::write(etl::span<const uint8_t> data)
 {
-    if (data.empty() || !atomic_get(&notifications_enabled)) {
+    if (data.empty()) {
+        return 0;
+    }
+    if (!atomic_get(&notifications_enabled)) {
         tx_buffer.clear();
         return 0;
     }
