@@ -114,4 +114,16 @@ ZTEST(robot_indicators, test_state_and_err_leds_are_independent)
     assert_leds(true, false, false);
 }
 
+ZTEST(robot_indicators, test_init_failure_lights_err_steadily)
+{
+    ZephyrRobotIndicators indicators = make_indicators();
+    zassert_ok(indicators.init());
+
+    // Steady, unlike the battery warning: repeating it keeps ERR lit.
+    zassert_ok(indicators.indicate_init_failure());
+    assert_leds(false, false, true);
+    zassert_ok(indicators.indicate_init_failure());
+    assert_leds(false, false, true);
+}
+
 ZTEST_SUITE(robot_indicators, nullptr, nullptr, before_each, nullptr, nullptr);
