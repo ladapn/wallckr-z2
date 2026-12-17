@@ -1,10 +1,10 @@
 /*
- * native_sim stand-ins for the motherboard shield's devices, on Zephyr's
- * emulated drivers. Copied from the shield: gain, reference and 12-bit
- * resolution of its ADC channels (not the acquisition time, which the
- * emulator ignores), the current sense values, the ultrasonic pin flags,
- * the motor and servo PWM periods and the servo pulse range. Keep them in
- * step.
+ * native_sim stand-ins for the motherboard and Button/LED shields' devices,
+ * on Zephyr's emulated drivers. Copied from the shields: gain, reference and
+ * 12-bit resolution of the ADC channels (not the acquisition time, which the
+ * emulator ignores), the current sense values, the ultrasonic pin flags, the
+ * motor and servo PWM periods, the servo pulse range and the LED polarity.
+ * Keep them in step.
  *
  * On the board, ADC_REF_INTERNAL is VDDA, nominally 3.3 V and measured at
  * runtime through VREFINT; the emulator uses a fixed 3300 mV.
@@ -56,6 +56,23 @@
 		#pwm-cells = <2>;
 		frequency = <1000000000>;
 		status = "okay";
+	};
+
+	/* The Button/LED shield's status LEDs, active low as there. */
+	status_leds {
+		compatible = "gpio-leds";
+
+		led_state1: led_state1 {
+			gpios = <&gpio0 5 GPIO_ACTIVE_LOW>;
+		};
+
+		led_state2: led_state2 {
+			gpios = <&gpio0 6 GPIO_ACTIVE_LOW>;
+		};
+
+		led_err: led_err {
+			gpios = <&gpio0 7 GPIO_ACTIVE_LOW>;
+		};
 	};
 
 	/* An HY-SRF05 (HC-SR04 timing), as the shield's ultrasonic1..4. */
