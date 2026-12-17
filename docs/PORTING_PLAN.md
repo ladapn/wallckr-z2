@@ -14,8 +14,9 @@ firmware/lib/     v1's target-independent folders, same names: Battery, Control,
 firmware/main/    the vehicle app: prj.conf, CMakeLists.txt, VERSION,
                   src/ with the Zephyr adapters and main.cpp
 firmware/tests/   lib/: one Ztest suite per v1 test suite; main/: main's Zephyr
-                  adapters on native_sim's emulated drivers; a fake
-                  IRobotIOStream in common/
+                  adapters on native_sim's emulated drivers; nus/: the NUS
+                  stream against a fake of the Bluetooth calls it makes; a
+                  fake IRobotIOStream in common/
 ```
 
 - Adapters keep v1's naming with `Zephyr` in place of `Arduino`
