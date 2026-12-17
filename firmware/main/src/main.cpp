@@ -17,6 +17,7 @@
 
 #include <etl/array.h>
 #include <zephyr/app_version.h>
+#include <zephyr/drivers/watchdog.h>
 #include <zephyr/kernel.h>
 #include <zephyr/logging/log.h>
 
@@ -33,6 +34,13 @@ constexpr uint32_t LINK_LOST_EVENT = BIT(2);
 // and 1000 ms).
 constexpr k_timeout_t TICK_PERIOD = K_MSEC(100);
 constexpr uint32_t STATUS_CHECK_TICKS = 10;
+
+// A hung control thread resets the MCU after this long without a tick; the
+// reset re-runs init, which stops the motor first. Several ticks, so a slow
+// tick (three out-of-range sensors plus a status check) never trips it. The
+// IWDG runs from the LSI (17-47 kHz on the F401, 32 kHz nominal), so the real
+// timeout is anywhere from ~340 to ~940 ms.
+constexpr uint32_t WATCHDOG_TIMEOUT_MS = 500;
 
 // v1's NewPing maximum; a timeout reads as this distance.
 constexpr unsigned int MAX_DISTANCE_CM = 200;
@@ -64,6 +72,30 @@ k_timer tick_timer;
 void on_tick(k_timer*)
 {
     k_event_post(&control_events, TICK_EVENT);
+}
+
+const device* const watchdog = DEVICE_DT_GET(DT_NODELABEL(iwdg));
+
+// Start the watchdog; it can't be stopped again. channel is what wdt_feed()
+// takes.
+int start_watchdog(int& channel)
+{
+    if (!device_is_ready(watchdog)) {
+        return -ENODEV;
+    }
+    const wdt_timeout_cfg config {
+        .window = { .min = 0, .max = WATCHDOG_TIMEOUT_MS },
+        .callback = nullptr,
+        .flags = WDT_FLAG_RESET_SOC,
+    };
+    channel = wdt_install_timeout(watchdog, &config);
+    if (channel < 0) {
+        return channel;
+    }
+    // Paused while a debugger halts the core, so stepping doesn't reset it.
+    // The STM32 driver starts the IWDG before it can time out waiting for
+    // the register update (-ENODEV), so that failure resets the MCU anyway.
+    return wdt_setup(watchdog, WDT_OPT_PAUSE_HALTED_BY_DBG);
 }
 
 bool init_ok(int ret, const char* what)
@@ -106,11 +138,15 @@ int main()
     ZephyrNusStream nus_stream(control_events, COMMAND_EVENT, LINK_LOST_EVENT);
 
     // The motor first, so it is stopped as early as possible.
+    int watchdog_channel = 0;
     if (!init_ok(motor_controller.init(), "motor") || !init_ok(steering_servo.init(), "servo")
         || !init_ok(sonar_front.init(), "front sensor") || !init_ok(sonar_right_front.init(), "right front sensor")
         || !init_ok(sonar_right_center.init(), "right sensor") || !init_ok(battery_sensor.init(), "battery sensor")
         || !init_ok(current_sensor.init(), "current sensor") || !init_ok(robot_indicators.init(), "LEDs")
-        || !init_ok(nus_stream.init(), "Bluetooth")) {
+        || !init_ok(nus_stream.init(), "Bluetooth")
+        // Last, so a failure above leaves the robot stopped rather than
+        // resetting over and over.
+        || !init_ok(start_watchdog(watchdog_channel), "watchdog")) {
         // Don't run the robot, but keep the objects alive: callbacks already
         // registered (echo interrupts, Bluetooth) still point at them.
         k_sleep(K_FOREVER);
@@ -159,6 +195,7 @@ int main()
         }
 
         if (events & TICK_EVENT) {
+            wdt_feed(watchdog, watchdog_channel);
             uint32_t now_ms = k_uptime_get_32();
             if (tick % STATUS_CHECK_TICKS == 0) {
                 robot.perform_status_check(now_ms);
