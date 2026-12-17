@@ -21,7 +21,8 @@ firmware/tests/   lib/: one Ztest suite per v1 test suite; main/: main's Zephyr
 - Adapters keep v1's naming with `Zephyr` in place of `Arduino`
   (`ZephyrMotorController`, `ZephyrUltrasonicSensor`, ...).
 - `lib/Communication/BLEJoystickDecoder.h` and its tests were copied in step 1
-  and later removed (#53): wallckr-z2 only talks to ovladacka.
+  and later removed (#53): wallckr-z2 talks to ovladacka and the Dabble app
+  instead.
 - `MotionCommandPacket` (packet ID 90 in `lib/Telemetry/RobotPackets.h`) was
   copied in step 1 and later removed: v1 never sent it, and ovladacka doesn't
   decode it.
@@ -152,6 +153,25 @@ None of them can be checked on hardware until step 9 wires them in.
   call. That was harmless when v1 called it on every loop pass; with an
   event-driven thread, leftover bytes would wait for the next tick. So the
   thread calls `check_external_command()` until the stream is empty.
+- **Dabble gamepad** (not a v1 feature): the Dabble phone app's Gamepad
+  screen drives the robot as well as ovladacka. The app connects over NUS
+  like ovladacka, so both parsers read the same stream
+  (`ExternalCommandDecoder` gives every byte to each). Buttons map to
+  ovladacka's commands: d-pad up/down = speed ±, left/right = steer, △ =
+  center steering, ○ = automatic on/off, ✕ and □ = stop. A press is a
+  command; holding a button doesn't repeat it. In the joystick and
+  accelerometer modes the buttons still count, but the stick and the tilt
+  are ignored. `DabbleParser` answers the app's
+  board-ID request as Dabble's ESP32 library does for a board it doesn't
+  know. Telemetry still goes out in ovladacka's format.
+  - Not done: resetting the parsers when a new connection starts. Bytes
+    left over from a cut connection, or lost to an RX overflow, can carry a
+    parser's state into the next one: after a stick byte `0x3a` (`:`),
+    ovladacka loses its next command; in the middle of a Gamepad frame,
+    the next board-ID request can be read as the rest of that frame, giving
+    a stray d-pad press and no reply. Both need a frame cut short, which a
+    single GATT write normally isn't, so this isn't worth a reset path
+    from the Bluetooth callbacks to the control thread.
 - **Kept from v1 as is:**
   - after a battery cutoff, `Motion` and `Sensing` stay disabled until reset,
     even if the voltage recovers;
