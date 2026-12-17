@@ -1,5 +1,6 @@
 #include "AutoSteering.h"
 #include "Battery.h"
+#include "DabbleParser.h"
 #include "ExpFilter.h"
 #include "ExternalCommandDecoder.h"
 #include "Motion.h"
@@ -122,8 +123,11 @@ int main()
     Battery robot_battery(
         battery_sensor, current_sensor, ble_out, BATTERY_PACK_CUTOFF_mVDC, BATTERY_HYSTERESIS_mVDC);
     Motion robot_motion(motor_controller, steering_servo);
+    // Commands come from ovladacka or the Dabble app's Gamepad, over the same
+    // NUS stream; the Dabble parser answers the app's board-ID request on it.
     OvladackaParser ovladacka_parser;
-    etl::array<InputStreamParser*, 1> command_parsers { &ovladacka_parser };
+    DabbleParser dabble_parser(nus_stream);
+    etl::array<InputStreamParser*, 2> command_parsers { &ovladacka_parser, &dabble_parser };
     ExternalCommandDecoder external_command_decoder(nus_stream, command_parsers);
     ExpFilter<int, FILTER_N> servo_cmd_filter;
     Regulator_P<int> side_distance_regulator(K_GAIN, RIGHT_DISTANCE_SETPOINT_CM, INSENSITIV_CM,

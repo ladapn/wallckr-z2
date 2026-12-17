@@ -11,8 +11,9 @@
 #include <zephyr/sys/atomic.h>
 
 /**
- * IRobotIOStream over the Nordic UART Service: ovladacka commands arrive on
- * the RX characteristic, telemetry packets leave as TX notifications.
+ * IRobotIOStream over the Nordic UART Service: ovladacka commands and Dabble
+ * Gamepad frames arrive on the RX characteristic; telemetry packets and the
+ * reply to Dabble's board-ID request leave as TX notifications.
  *
  * Received bytes are buffered for the control thread, which drains them with
  * available()/read(); each arrival also posts an event so the thread wakes up.
@@ -34,8 +35,9 @@
  * packets in half for ovladacka's parser.
  */
 class ZephyrNusStream : public IRobotIOStream {
-    // ovladacka commands are 3 bytes; this holds a burst of them. When full,
-    // the oldest bytes are overwritten and the parser resynchronizes.
+    // ovladacka commands are 3 bytes, Dabble Gamepad frames 8; this holds a
+    // burst of them. When full, the oldest bytes are overwritten and the
+    // parsers resynchronize.
     static constexpr size_t RX_BUFFER_SIZE = 64;
     // Largest notification payload: the 247-byte ATT MTU prj.conf allows,
     // less the 3-byte notification header.
