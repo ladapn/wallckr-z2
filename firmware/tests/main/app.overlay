@@ -2,12 +2,15 @@
  * native_sim stand-ins for the motherboard shield's devices, on Zephyr's
  * emulated drivers. Copied from the shield: gain, reference and 12-bit
  * resolution of its ADC channels (not the acquisition time, which the
- * emulator ignores), the current sense values and the ultrasonic pin flags.
- * Keep them in step.
+ * emulator ignores), the current sense values, the ultrasonic pin flags,
+ * the motor and servo PWM periods and the servo pulse range. Keep them in
+ * step.
  *
  * On the board, ADC_REF_INTERNAL is VDDA, nominally 3.3 V and measured at
  * runtime through VREFINT; the emulator uses a fixed 3300 mV.
  */
+
+#include <zephyr/dt-bindings/pwm/pwm.h>
 
 / {
 	battery_voltage: battery_voltage {
@@ -24,6 +27,35 @@
 		sense-resistor-milli-ohms = <100>;
 		sense-gain-mult = <33>;
 		sense-gain-div = <2>;
+	};
+
+	/* The fake PWM has no flags cell; the shield's are PWM_POLARITY_NORMAL. */
+	motor: motor {
+		compatible = "wallckr,ph-en-motor";
+		pwms = <&motor_pwm 1 PWM_USEC(40)>;
+		ph-gpios = <&gpio0 4 GPIO_ACTIVE_HIGH>;
+	};
+
+	steering_servo: steering_servo {
+		compatible = "pwm-servo";
+		pwms = <&servo_pwm 1 PWM_MSEC(20)>;
+		min-pulse = <PWM_USEC(544)>;
+		max-pulse = <PWM_USEC(2400)>;
+	};
+
+	/* Timers at 1 GHz, so the fake sees PWM cycles in nanoseconds. */
+	motor_pwm: motor_pwm {
+		compatible = "zephyr,fake-pwm";
+		#pwm-cells = <2>;
+		frequency = <1000000000>;
+		status = "okay";
+	};
+
+	servo_pwm: servo_pwm {
+		compatible = "zephyr,fake-pwm";
+		#pwm-cells = <2>;
+		frequency = <1000000000>;
+		status = "okay";
 	};
 
 	/* An HY-SRF05 (HC-SR04 timing), as the shield's ultrasonic1..4. */
