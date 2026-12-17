@@ -45,6 +45,7 @@ class ZephyrNusStream : public IRobotIOStream {
 
     k_event& events;
     uint32_t command_event;
+    uint32_t link_lost_event;
 
     // Guards rx_buffer between the Bluetooth RX thread (on_received) and the
     // control thread. Both are threads, so a mutex suffices and, unlike a
@@ -89,10 +90,12 @@ public:
     /**
      * @param[in] events event object the control thread waits on
      * @param[in] command_event event bit posted whenever bytes arrive
+     * @param[in] link_lost_event event bit posted when the connection drops
      */
-    ZephyrNusStream(k_event& events, uint32_t command_event)
+    ZephyrNusStream(k_event& events, uint32_t command_event, uint32_t link_lost_event)
         : events(events)
         , command_event(command_event)
+        , link_lost_event(link_lost_event)
     {
     }
 
@@ -131,9 +134,14 @@ public:
     bool flush();
 
     /**
-     * Fall back to the default notification payload, for a new connection.
+     * The connection dropped: fall back to the default notification payload
+     * for the next one, and tell the control thread.
      */
-    void reset_max_payload() { atomic_set(&max_payload, DEFAULT_PAYLOAD); }
+    void on_disconnected()
+    {
+        atomic_set(&max_payload, DEFAULT_PAYLOAD);
+        k_event_post(&events, link_lost_event);
+    }
 };
 
 #endif // ZEPHYR_NUS_STREAM_H

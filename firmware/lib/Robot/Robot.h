@@ -127,6 +127,13 @@ public:
             : RobotState::MANUAL;
     }
 
+    /**
+     * The link to the remote control dropped: stop, since nobody could stop
+     * the robot any more. Automatic mode steers but takes its speed from the
+     * remote too, so this stops it in either mode; the mode itself is kept.
+     */
+    void on_link_lost() { robot_command.desired_speed = 0; }
+
     void apply_motion_command()
     {
         robot_motion.set_speed_and_angle(robot_command.desired_speed,
