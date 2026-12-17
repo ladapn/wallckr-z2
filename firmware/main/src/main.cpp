@@ -27,6 +27,7 @@ namespace {
 // Events the control thread waits on.
 constexpr uint32_t TICK_EVENT = BIT(0);
 constexpr uint32_t COMMAND_EVENT = BIT(1);
+constexpr uint32_t LINK_LOST_EVENT = BIT(2);
 
 // Automatic action every tick, status check every 10th tick (v1's 100 ms
 // and 1000 ms).
@@ -102,7 +103,7 @@ int main()
         PWM_DT_SPEC_GET(SERVO_NODE), DT_PROP(SERVO_NODE, min_pulse), DT_PROP(SERVO_NODE, max_pulse));
     ZephyrRobotIndicators robot_indicators(GPIO_DT_SPEC_GET(DT_NODELABEL(led_state1), gpios),
         GPIO_DT_SPEC_GET(DT_NODELABEL(led_state2), gpios), GPIO_DT_SPEC_GET(DT_NODELABEL(led_err), gpios));
-    ZephyrNusStream nus_stream(control_events, COMMAND_EVENT);
+    ZephyrNusStream nus_stream(control_events, COMMAND_EVENT, LINK_LOST_EVENT);
 
     // The motor first, so it is stopped as early as possible.
     if (!init_ok(motor_controller.init(), "motor") || !init_ok(steering_servo.init(), "servo")
@@ -138,7 +139,7 @@ int main()
     for (uint32_t tick = 0;;) {
         // Clears the events it returns atomically, so none posted meanwhile
         // is lost.
-        uint32_t events = k_event_wait_safe(&control_events, TICK_EVENT | COMMAND_EVENT, false, K_FOREVER);
+        uint32_t events = k_event_wait_safe(&control_events, TICK_EVENT | COMMAND_EVENT | LINK_LOST_EVENT, false, K_FOREVER);
 
         // Each call applies at most one command; drain the bytes that are
         // there now rather than leaving them for the next tick. The
@@ -150,6 +151,11 @@ int main()
         // keep coming.
         for (int calls = nus_stream.available(); calls > 0 && nus_stream.available() > 0; calls--) {
             robot.check_external_command();
+        }
+        // After the commands that arrived before the drop, so none of them
+        // restarts the motor.
+        if (events & LINK_LOST_EVENT) {
+            robot.on_link_lost();
         }
 
         if (events & TICK_EVENT) {

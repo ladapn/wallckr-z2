@@ -360,4 +360,108 @@ ZTEST(robot, test_check_external_command_speed_applies_through_motion)
     zassert_equal(motor.set_speed_calls, 1);
 }
 
+ZTEST(robot, test_on_link_lost_stops_and_keeps_mode)
+{
+    StubDistanceSensor front_sensor, right_front_sensor, right_center_sensor;
+    DistanceSensors distance_sensors { front_sensor, right_front_sensor,
+        right_center_sensor };
+    SimulatedUART sensing_stream;
+    RobotPrinter sensing_printer(sensing_stream);
+    Sensing robot_sensing(distance_sensors, sensing_printer);
+
+    StubBatterySensor battery_sensor;
+    StubCurrentSensor current_sensor;
+    battery_sensor.voltage_mVDC = BATTERY_CUTOFF_mVDC + 1;
+    SimulatedUART battery_stream;
+    RobotPrinter battery_printer(battery_stream);
+    Battery robot_battery(battery_sensor, current_sensor, battery_printer,
+        BATTERY_CUTOFF_mVDC, BATTERY_HYSTERESIS_mVDC);
+
+    StubMotorController motor;
+    StubSteeringServo servo;
+    Motion robot_motion(motor, servo);
+
+    IdentityRegulator regulator;
+    IdentityFilter filter;
+    AutoSteering<int> wall_following_steering(SIDE_DISTANCE_SETPOINT_CM,
+        regulator, filter);
+
+    // Two UP commands, then the link drops.
+    char in_data[] = ":a!:a!";
+    SimulatedUART command_stream(in_data, sizeof(in_data) / sizeof(char));
+    OvladackaParser command_parser;
+    InputStreamParser* parsers[] = { &command_parser };
+    ExternalCommandDecoder external_command_decoder(command_stream, parsers);
+
+    StubRobotIndicators indicators;
+
+    Robot robot(robot_sensing, robot_battery, robot_motion,
+        wall_following_steering, external_command_decoder, indicators);
+
+    robot.check_external_command();
+    robot.check_external_command();
+    robot.apply_motion_command();
+    zassert_equal(motor.last_speed, 2 * SPEED_INCREMENT);
+
+    robot.on_link_lost();
+    robot.apply_motion_command();
+    zassert_equal(motor.last_speed, 0);
+
+    // Still AUTOMATIC: the automatic action keeps driving the indicators.
+    robot.perform_automatic_action(0);
+    zassert_equal(indicators.indicate_robot_state_calls, 1);
+}
+
+ZTEST(robot, test_on_link_lost_stops_in_manual_mode)
+{
+    StubDistanceSensor front_sensor, right_front_sensor, right_center_sensor;
+    DistanceSensors distance_sensors { front_sensor, right_front_sensor,
+        right_center_sensor };
+    SimulatedUART sensing_stream;
+    RobotPrinter sensing_printer(sensing_stream);
+    Sensing robot_sensing(distance_sensors, sensing_printer);
+
+    StubBatterySensor battery_sensor;
+    StubCurrentSensor current_sensor;
+    battery_sensor.voltage_mVDC = BATTERY_CUTOFF_mVDC + 1;
+    SimulatedUART battery_stream;
+    RobotPrinter battery_printer(battery_stream);
+    Battery robot_battery(battery_sensor, current_sensor, battery_printer,
+        BATTERY_CUTOFF_mVDC, BATTERY_HYSTERESIS_mVDC);
+
+    StubMotorController motor;
+    StubSteeringServo servo;
+    Motion robot_motion(motor, servo);
+
+    IdentityRegulator regulator;
+    IdentityFilter filter;
+    AutoSteering<int> wall_following_steering(SIDE_DISTANCE_SETPOINT_CM,
+        regulator, filter);
+
+    // RIGHT_CIRCLE (automatic operation off), UP, then the link drops.
+    char in_data[] = ":f!:a!";
+    SimulatedUART command_stream(in_data, sizeof(in_data) / sizeof(char));
+    OvladackaParser command_parser;
+    InputStreamParser* parsers[] = { &command_parser };
+    ExternalCommandDecoder external_command_decoder(command_stream, parsers);
+
+    StubRobotIndicators indicators;
+
+    Robot robot(robot_sensing, robot_battery, robot_motion,
+        wall_following_steering, external_command_decoder, indicators);
+
+    robot.check_external_command();
+    robot.check_external_command();
+    robot.apply_motion_command();
+    zassert_equal(motor.last_speed, SPEED_INCREMENT);
+
+    robot.on_link_lost();
+    robot.apply_motion_command();
+    zassert_equal(motor.last_speed, 0);
+
+    // Still MANUAL: the automatic action leaves the indicators alone.
+    robot.perform_automatic_action(0);
+    zassert_equal(indicators.indicate_robot_state_calls, 0);
+}
+
 ZTEST_SUITE(robot, NULL, NULL, NULL, NULL, NULL);
