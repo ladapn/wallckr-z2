@@ -9,10 +9,10 @@ namespace {
 // main.cpp's maximum distance.
 constexpr unsigned int MAX_DISTANCE_CM = 200;
 // The adapter's timeouts: the echo must start within 5.8 ms of the trigger,
-// and may last up to (200 + 1) * 57 + 28 us. (NewPing waits longer for the
+// and must be shorter than (200 + 1) * 57 us. (NewPing waits longer for the
 // echo to start; the shorter wait keeps a reading within ~17 ms.)
 constexpr uint32_t MAX_SENSOR_DELAY_US = 5800;
-constexpr uint32_t MAX_ECHO_US = 11485;
+constexpr uint32_t MAX_ECHO_US = 11457;
 // When an HY-SRF05 typically starts its echo pulse after the trigger.
 constexpr uint32_t ECHO_DELAY_US = 450;
 // How long an HY-SRF05 holds its echo high when nothing reflects.
@@ -197,6 +197,25 @@ ZTEST(ultrasonic_sensor, test_waits_up_to_5_8_ms_for_the_echo_to_start)
 
     echo_pulse(ECHO_DELAY_US, width_for_cm(30));
     zassert_equal(ping().cm, 30);
+}
+
+ZTEST(ultrasonic_sensor, test_never_reads_more_than_max_distance)
+{
+    // 200.7 cm: just inside the limit, truncated to the maximum.
+    echo_pulse(ECHO_DELAY_US, MAX_ECHO_US - 17);
+    zassert_equal(ping().cm, MAX_DISTANCE_CM);
+
+    // Exactly at the limit (201 cm): the echo ends just before the wait for
+    // it times out, so the width check must reject it.
+    echo_pulse(ECHO_DELAY_US, MAX_ECHO_US);
+    zassert_equal(ping().cm, MAX_DISTANCE_CM);
+
+    // 201.2 cm: past the limit, so the wait times out, which also reads as
+    // the maximum. (On the board, with 100 us ticks, such an echo can end
+    // before the timeout and reach the width check instead.)
+    echo_pulse(ECHO_DELAY_US, MAX_ECHO_US + 13);
+    zassert_equal(ping().cm, MAX_DISTANCE_CM);
+    wait_for_late_edges();
 }
 
 ZTEST(ultrasonic_sensor, test_gives_up_on_an_out_of_range_echo_at_max_distance)

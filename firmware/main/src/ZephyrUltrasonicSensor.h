@@ -57,8 +57,8 @@ public:
     int init();
 
     /**
-     * Ping once; blocks for up to ~17 ms (NewPing's 5.8 ms wait for the echo
-     * to start, then ~11.5 ms for 200 cm).
+     * Ping once; blocks for up to ~17 ms (up to 5.8 ms for the echo to
+     * start, NewPing's MAX_SENSOR_DELAY, then ~11.5 ms for 200 cm).
      * @return always true, as in v1
      */
     bool trigger_measurement() override;

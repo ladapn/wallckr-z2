@@ -60,7 +60,8 @@ firmware/tests/   lib/: one Ztest suite per v1 test suite; main/: main's Zephyr
     complete the next ping.
   - The filtered reading uses `ExpFilter<int, 4>` inside the adapter, as v1's
     `ArduinoUltraSoundSensor` does.
-  - As in NewPing, a ping also waits up to 5.8 ms for the echo to start. So
+  - A ping also waits up to 5.8 ms (NewPing's `MAX_SENSOR_DELAY`) for the
+    echo to start; NewPing itself waits that plus the longest echo. So
     three out-of-range sensors take ~36 ms of the 100 ms tick, and the
     theoretical worst case (every echo starting late, then running out of
     range) is ~52 ms.
