@@ -43,3 +43,9 @@ int ZephyrRobotIndicators::indicate_battery_warning()
     error_on = !error_on;
     return gpio_pin_set_dt(&error, error_on);
 }
+
+int ZephyrRobotIndicators::indicate_init_failure()
+{
+    error_on = true;
+    return gpio_pin_set_dt(&error, 1);
+}

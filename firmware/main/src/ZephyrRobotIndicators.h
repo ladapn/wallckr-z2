@@ -37,6 +37,12 @@ public:
      * dead, so it blinks at half the status check rate, as in v1.
      */
     int indicate_battery_warning() override;
+
+    /**
+     * Light the ERR LED steadily, unlike the battery warning's blink; for
+     * main() to show that an adapter failed to initialize.
+     */
+    int indicate_init_failure();
 };
 
 #endif // ZEPHYR_ROBOT_INDICATORS_H
