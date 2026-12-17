@@ -12,6 +12,7 @@ LOG_MODULE_REGISTER(wallckr, LOG_LEVEL_INF);
 namespace {
 
 constexpr uint32_t COMMAND_EVENT = BIT(1);
+constexpr uint32_t LINK_LOST_EVENT = BIT(2);
 // Payload sizes: the default 23-byte ATT MTU's, and the largest notification
 // the stream sends (prj.conf's 247-byte MTU).
 constexpr size_t DEFAULT_PAYLOAD = 20;
@@ -24,7 +25,7 @@ K_EVENT_DEFINE(control_events);
 
 // One stream for the whole suite: its work item and the MTU callback's
 // pointer to it must outlive every test.
-ZephyrNusStream stream(control_events, COMMAND_EVENT);
+ZephyrNusStream stream(control_events, COMMAND_EVENT, LINK_LOST_EVENT);
 
 // Distinct bytes first, first + 1, ..., so order and boundaries show.
 template <size_t N>
@@ -91,7 +92,8 @@ void before_each(void*)
     // hanging it.
     for (int i = 0; i < 128 && stream.read() >= 0; i++) { }
     zassert_equal(stream.available(), 0);
-    stream.reset_max_payload();
+    // Resets the payload; the link-lost event it posts is cleared below.
+    stream.on_disconnected();
     fake_bt.reset_sends();
     k_event_clear(&control_events, UINT32_MAX);
     fake_bt.subscribe(true);
@@ -210,7 +212,7 @@ ZTEST(nus_stream, test_payload_follows_the_mtu_within_limits)
     assert_notifications(fallback, 2);
 }
 
-ZTEST(nus_stream, test_disconnect_resets_payload_and_restarts_advertising)
+ZTEST(nus_stream, test_disconnect_tells_control_thread_resets_payload_and_restarts_advertising)
 {
     fake_bt.update_mtu(247);
     unsigned int advertising_starts = fake_bt.advertising_starts;
@@ -222,6 +224,8 @@ ZTEST(nus_stream, test_disconnect_resets_payload_and_restarts_advertising)
     }
     run_work();
     zassert_equal(fake_bt.advertising_starts, advertising_starts + 1);
+    // The control thread is told, so it can stop the motor.
+    zassert_equal(k_event_wait(&control_events, LINK_LOST_EVENT, false, K_NO_WAIT), LINK_LOST_EVENT);
 
     // The next connection starts at the default ATT MTU.
     write(bytes_from<STATUS_PACKET + SONAR_PACKET>(0));
