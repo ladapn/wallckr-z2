@@ -110,6 +110,9 @@ firmware/tests/   lib/: one Ztest suite per v1 test suite; main/: main's Zephyr
     `perform_automatic_action()`, plus `perform_status_check()` on ticks
     0, 10, 20, ..., so the first check runs at boot as in v1. Every wake ends
     with `apply_motion_command()` and the NUS stream's `flush()`.
+  - Later, the per-wake step (everything but the wait, the watchdog feed and
+    the `flush()`) moved to `lib/Robot/ControlLoop.h`, so the lib suite
+    tests it.
   - Constants (see below).
   - If any adapter fails to initialize, `main()` logs which one and sleeps
     forever, so the robot doesn't run. It doesn't return, because callbacks
