@@ -121,6 +121,26 @@ ZTEST(pi_controller, test_no_windup_while_saturated_low)
     zassert_true(out > OUTPUT_MIN, "output must leave the limit at once");
 }
 
+ZTEST(pi_controller, test_integral_holds_while_proportional_term_saturates)
+{
+    // The speed loop's case when accelerating: a large error saturates the P
+    // term on its own while the integral already holds a value.
+    float out = 0.0f;
+    PiController controller(1.0f, 1.0f, 1.0f, OUTPUT_MIN, OUTPUT_MAX);
+
+    controller.update(100.0f, 0.0f); // in range: integral 100, output 200
+    for (int i = 0; i < 5; i++) {
+        out = controller.update(1000.0f, 0.0f);
+        zassert_within(out, OUTPUT_MAX, TOLERANCE);
+    }
+
+    out = controller.update(0.0f, 0.0f); // only the integral is left
+    zassert_within(out, 100.0f, TOLERANCE, "integral must not grow while clamped");
+
+    out = controller.update(10.0f, 0.0f); // back in range: integrates again
+    zassert_within(out, 10.0f + 110.0f, TOLERANCE);
+}
+
 ZTEST(pi_controller, test_reset_clears_integral)
 {
     float out = 0.0f;
