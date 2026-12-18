@@ -1,30 +1,41 @@
 #ifndef EXTERNAL_COMMAND_DECODER_H
 #define EXTERNAL_COMMAND_DECODER_H
 
+#include "InputStreamParser.h"
+
+#include <etl/span.h>
+
 class IRobotIOStream;
-class InputStreamParser;
 struct RobotCommand;
 
 /**
  * Class to decode input binary stream into command in RobotCommand struct
- * format
+ * format. The stream may carry several protocols at once: every byte read is
+ * fed to each of the parsers.
  */
 class ExternalCommandDecoder {
     IRobotIOStream& cmd_stream;
-    InputStreamParser& input_decoder;
+    etl::span<InputStreamParser* const> parsers;
+
+    static void apply(JoystickCommand command, RobotCommand& robot_command);
 
 public:
     /**
      * Constructor method
-     * @param[in] cmdSerial stream used as a source for incoming commands
+     * @param[in] in_stream stream used as a source for incoming commands
+     * @param[in] in_parsers parsers to feed every byte of in_stream to; should
+     * two decode a command from the same byte, the earlier one's counts. The
+     * span must outlive the decoder.
      */
-    explicit ExternalCommandDecoder(IRobotIOStream& in_stream,
-        InputStreamParser& in_parser)
+    ExternalCommandDecoder(IRobotIOStream& in_stream,
+        etl::span<InputStreamParser* const> in_parsers)
         : cmd_stream(in_stream)
-        , input_decoder(in_parser) { };
+        , parsers(in_parsers) { };
     /**
-     * Check if external command is present, if so, parse it and update impacted
-     * field of robot_command structure
+     * Read the stream up to and including the next external command, if
+     * any, and update the impacted fields of robot_command structure. Bytes
+     * after that command, and bytes that arrive during the call, stay in
+     * the stream for the next call.
      * @param[out] robot_command structure to hold extracted robot command
      * (desired speed, steering angle etc)
      * @return true if there was a command and thus if any of the fields were

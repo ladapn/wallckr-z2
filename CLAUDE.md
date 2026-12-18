@@ -25,7 +25,7 @@ Guidance for AI-assisted (Claude Code) work in this repo — porting wallckr (v1
   - `west build -b nucleo_f401re --shield motherboard_shield --shield x_nucleo_bnrg2a1 --shield buttonled_shield firmware/main`
   - same, with `firmware/bringup` in place of `firmware/main`
   - `west flash`
-- **Shared code:** `firmware/lib/` holds the target-independent logic reused from v1's `lib/` (`Robot`, control, battery/sensing logic, protocol decoding, and the seven interfaces). It must not include Zephyr or board headers, so it can be built by `main`, `bringup` and the Ztest suites alike. Zephyr-specific implementations of the interfaces live in the app that uses them, not in `lib/`.
+- **Shared code:** `firmware/lib/` holds the target-independent logic reused from v1's `lib/` (`Robot`, control, battery/sensing logic, ovladacka protocol decoding, and the seven interfaces). It must not include Zephyr or board headers, so it can be built by `main`, `bringup` and the Ztest suites alike. Zephyr-specific implementations of the interfaces live in the app that uses them, not in `lib/`.
 - **Tests:** Ztest suites live in `firmware/tests/`, run on `native_sim` with `west twister -p native_sim -T firmware/tests`.
 
 ## Language & style
@@ -55,15 +55,17 @@ When a design choice trades simplicity for flexibility, state the tradeoff rathe
   - PRs are squash-merged, so the PR title is the commit that lands on `main` — it follows the same format.
 - **One element per PR:** each PR carries a single feature, fix, refactor or docs change, whenever that's possible. Something unrelated noticed along the way goes into its own PR (or is raised as a follow-up), not into the current one. When a change genuinely can't be split, say why in the PR description.
 - **Branch names:** `<author>/<short-description>` — the author's GitHub handle (Claude Code uses `claude`), then a few lower-case, hyphenated words, e.g. `ladapn/servo-calibration`, `claude/port-robot-lib`.
+- **Review before opening a PR (Claude Code):** before creating a pull request, run a review subagent over the branch's committed diff against a freshly fetched `origin/main` (e.g. the `/code-review` skill, or an `Agent` call with a fresh context). It checks correctness, this file's rules (e.g. Conventional Commits title, one element per PR, no heap allocation, no exceptions/RTTI, no Zephyr/board headers in `firmware/lib/`, the verbatim-copy-then-reformat split for v1 files) and the behavior being preserved from v1. Fix every finding you verify is real before opening the PR; list any finding you reject or leave unfixed, with the reason, in the PR description. This standing instruction counts as the user's request to spawn that subagent.
 
 ## Notes for the port
 
 - No dynamic allocation on the MCU beyond what Zephyr's kernel objects already use internally — this is the reasoning behind ETL + Minimal C++ Library over full STL.
 - If a hardware detail in the design notes conflicts with the physical board or KiCad schematic, the physical board/schematic wins — flag the discrepancy back rather than guessing which is current.
+- **Not ported: v1's BLE Joystick decoder** (`BLEJoystickDecoder`, removed in #53). A wallckr-z2 decision, not part of v1's PORTING.md: wallckr-z2 only talks to ovladacka (see "BLE communication" below), so it isn't needed. `InputStreamParser` and `JoystickCommand` stay despite their names, because `OvladackaParser` and `ExternalCommandDecoder` use them.
 
 ## Porting reference (from v1's PORTING.md)
 
-Reimplement these seven target-specific interfaces for Zephyr; everything else in v1's `lib/` (control logic, protocol decoding, the `Robot` state machine) is meant to be reused unchanged:
+Reimplement these seven target-specific interfaces for Zephyr; everything else in v1's `lib/` (control logic, protocol decoding, the `Robot` state machine) is meant to be reused unchanged; wallckr-z2 drops two pieces of it: the BLE Joystick decoder (see "Notes for the port") and the unused `MotionCommandPacket`:
 
 - `IMotorController`, `ISteeringServo` — currently `lib/MotionArduino` (`<Arduino.h>`, `<Servo.h>`)
 - `IBatterySensor` — currently `lib/BatteryArduino` (Arduino ADC read)

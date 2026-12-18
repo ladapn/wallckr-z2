@@ -1,0 +1,106 @@
+/*
+ * native_sim stand-ins for the motherboard and Button/LED shields' devices,
+ * on Zephyr's emulated drivers. Copied from the shields: gain, reference and
+ * 12-bit resolution of the ADC channels (not the acquisition time, which the
+ * emulator ignores), the current sense values, the ultrasonic pin flags, the
+ * motor and servo PWM periods, the servo pulse range and the LED polarity.
+ * Keep them in step.
+ *
+ * On the board, ADC_REF_INTERNAL is VDDA, nominally 3.3 V and measured at
+ * runtime through VREFINT; the emulator uses a fixed 3300 mV.
+ */
+
+#include <zephyr/dt-bindings/pwm/pwm.h>
+
+/ {
+	battery_voltage: battery_voltage {
+		compatible = "voltage-divider";
+		io-channels = <&adc0 0>;
+		output-ohms = <75000>;
+		full-ohms = <(300000 + 75000)>;
+	};
+
+	/* As on the shield: gain 33 / 2, 100 mOhm, so mA = mV / 1.65. */
+	supply_current: supply_current {
+		compatible = "current-sense-amplifier";
+		io-channels = <&adc0 1>;
+		sense-resistor-milli-ohms = <100>;
+		sense-gain-mult = <33>;
+		sense-gain-div = <2>;
+	};
+
+	/* The fake PWM has no flags cell; the shield's are PWM_POLARITY_NORMAL. */
+	motor: motor {
+		compatible = "wallckr,ph-en-motor";
+		pwms = <&motor_pwm 1 PWM_USEC(40)>;
+		ph-gpios = <&gpio0 4 GPIO_ACTIVE_HIGH>;
+	};
+
+	steering_servo: steering_servo {
+		compatible = "pwm-servo";
+		pwms = <&servo_pwm 1 PWM_MSEC(20)>;
+		min-pulse = <PWM_USEC(544)>;
+		max-pulse = <PWM_USEC(2400)>;
+	};
+
+	/* Timers at 1 GHz, so the fake sees PWM cycles in nanoseconds. */
+	motor_pwm: motor_pwm {
+		compatible = "zephyr,fake-pwm";
+		#pwm-cells = <2>;
+		frequency = <1000000000>;
+		status = "okay";
+	};
+
+	servo_pwm: servo_pwm {
+		compatible = "zephyr,fake-pwm";
+		#pwm-cells = <2>;
+		frequency = <1000000000>;
+		status = "okay";
+	};
+
+	/* The Button/LED shield's status LEDs, active low as there. */
+	status_leds {
+		compatible = "gpio-leds";
+
+		led_state1: led_state1 {
+			gpios = <&gpio0 5 GPIO_ACTIVE_LOW>;
+		};
+
+		led_state2: led_state2 {
+			gpios = <&gpio0 6 GPIO_ACTIVE_LOW>;
+		};
+
+		led_err: led_err {
+			gpios = <&gpio0 7 GPIO_ACTIVE_LOW>;
+		};
+	};
+
+	/* An HY-SRF05 (HC-SR04 timing), as the shield's ultrasonic1..4. */
+	ultrasonic: ultrasonic {
+		compatible = "hc-sr04";
+		trigger-gpios = <&gpio0 2 GPIO_ACTIVE_HIGH>;
+		echo-gpios = <&gpio0 3 (GPIO_ACTIVE_HIGH | GPIO_PULL_DOWN)>;
+	};
+};
+
+&adc0 {
+	ref-internal-mv = <3300>;
+	#address-cells = <1>;
+	#size-cells = <0>;
+
+	channel@0 {
+		reg = <0>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+
+	channel@1 {
+		reg = <1>;
+		zephyr,gain = "ADC_GAIN_1";
+		zephyr,reference = "ADC_REF_INTERNAL";
+		zephyr,acquisition-time = <ADC_ACQ_TIME_DEFAULT>;
+		zephyr,resolution = <12>;
+	};
+};

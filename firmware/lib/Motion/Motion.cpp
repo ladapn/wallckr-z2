@@ -10,8 +10,14 @@ bool Motion::set_speed(int speed)
         return false;
     }
 
+    // A failed write may have changed part of the motor state, so forget
+    // the speed and write the next command whatever it is.
+    if (!motor.set_speed(speed)) {
+        prev_speed.reset();
+        return false;
+    }
     prev_speed = speed;
-    return motor.set_speed(speed);
+    return true;
 }
 
 bool Motion::set_angle(int angle)
@@ -20,13 +26,17 @@ bool Motion::set_angle(int angle)
         return false;
     }
 
-    if (old_servo != angle) {
-        old_servo = angle;
-        steering_servo.set_angle(angle);
-    } else {
+    if (old_servo == angle) {
         return false;
     }
 
+    // A failed write leaves the servo in an unknown state, so forget the
+    // angle and write the next command whatever it is.
+    if (!steering_servo.set_angle(angle)) {
+        old_servo.reset();
+        return false;
+    }
+    old_servo = angle;
     return true;
 }
 

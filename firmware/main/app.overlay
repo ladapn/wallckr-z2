@@ -1,0 +1,8 @@
+/*
+ * The STM32's independent watchdog, fed by the control thread on every tick
+ * (see main.cpp). MCU-level rather than part of a shield, so it is enabled
+ * here.
+ */
+&iwdg {
+	status = "okay";
+};
