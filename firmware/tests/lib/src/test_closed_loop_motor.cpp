@@ -4,17 +4,22 @@
 
 namespace {
 
-// Records the duty it was given, as the open-loop motor controller.
+// Records the duty it was given, as the open-loop motor controller, or fails.
 class FakeMotor : public IMotorController {
 public:
     int speed = 0;
     int set_speed_calls = 0;
     int stop_calls = 0;
+    bool fails = false;
 
+    // A failed write leaves speed as it was, as the real driver might.
     bool set_speed(int new_speed) override
     {
-        speed = new_speed;
         set_speed_calls++;
+        if (fails) {
+            return false;
+        }
+        speed = new_speed;
         return true;
     }
     void stop() override
@@ -195,10 +200,50 @@ ZTEST(closed_loop_motor, test_encoder_failure_stops_motor_and_resets_integral)
     zassert_equal(motor.stop_calls, 1);
     zassert_equal(motor.speed, 0);
 
-    // The target survives; the loop restarts from zero integral.
+    // The target survives. The first good read covers two periods, so it only
+    // resynchronises; the loop then restarts from zero integral.
     encoder.fails = false;
+    encoder.counts_per_read = 200;
+    controller.update();
+    zassert_equal(motor.speed, 0);
+    encoder.counts_per_read = 100;
     controller.update();
     zassert_equal(motor.speed, 50);
+}
+
+ZTEST(closed_loop_motor, test_failed_duty_write_stops_motor)
+{
+    FakeMotor motor;
+    FakeEncoder encoder;
+    ClosedLoopMotorController controller(motor, encoder, 0.0f, 0.5f, PERIOD_MS, MAX_COUNTS_PER_S);
+
+    controller.set_speed(255);
+    encoder.counts_per_read = 100;
+    controller.update();
+    controller.update(); // duty 100
+
+    motor.fails = true;
+    controller.update();
+    zassert_equal(motor.stop_calls, 1);
+    zassert_equal(motor.speed, 0);
+
+    // Encoder reads were fine, so no resync: the next period drives again,
+    // from zero integral.
+    motor.fails = false;
+    controller.update();
+    zassert_equal(motor.speed, 50);
+}
+
+ZTEST(closed_loop_motor, test_stop_before_first_update)
+{
+    FakeMotor motor;
+    FakeEncoder encoder;
+    ClosedLoopMotorController controller(motor, encoder, KP, 0.0f, PERIOD_MS, MAX_COUNTS_PER_S);
+
+    controller.stop();
+    zassert_equal(motor.stop_calls, 1);
+    controller.update();
+    zassert_equal(motor.set_speed_calls, 0);
 }
 
 ZTEST_SUITE(closed_loop_motor, NULL, NULL, NULL, NULL, NULL);

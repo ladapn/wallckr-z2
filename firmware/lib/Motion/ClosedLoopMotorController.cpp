@@ -52,6 +52,12 @@ void ClosedLoopMotorController::update()
     int32_t counts = 0;
     if (!encoder.read_counts(counts)) {
         stop_motor();
+        resync = true;
+        return;
+    }
+
+    if (resync) {
+        resync = false;
         return;
     }
 
@@ -61,5 +67,9 @@ void ClosedLoopMotorController::update()
 
     float target_counts_per_s = static_cast<float>(target_speed) * max_counts_per_s / MAX_SPEED;
     float measured_counts_per_s = static_cast<float>(counts) * counts_per_s_per_count;
-    motor.set_speed(round_to_int(controller.update(target_counts_per_s, measured_counts_per_s)));
+    // A failed write may leave the driver half-applied (direction without
+    // duty), so stop rather than wait for the next period.
+    if (!motor.set_speed(round_to_int(controller.update(target_counts_per_s, measured_counts_per_s)))) {
+        stop_motor();
+    }
 }

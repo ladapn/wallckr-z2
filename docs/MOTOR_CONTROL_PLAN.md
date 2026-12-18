@@ -18,8 +18,11 @@ PR merges.
     target; `update()`, called once per tick, measures the speed and sets the
     PWM duty from a PI controller. `stop()` zeroes the target, the duty and the
     integrator, so a battery cutoff still stops the motor at once.
-  - `main.cpp` wires the wrapper in place of `ZephyrMotorController` and calls
-    `update()` on every tick.
+  - `main.cpp` wires the wrapper in place of `ZephyrMotorController`.
+    `ControlLoop` (`firmware/lib/Robot`) calls `update()` first thing on every
+    tick, before the status check and the ultrasonic pings, whose length
+    varies: each encoder reading must cover one tick, or the measured speed
+    is off by up to a third.
 - The PI controller clamps its output to the duty range (±255) and stops
   integrating while clamped (anti-windup).
 
@@ -52,8 +55,10 @@ PR merges.
 - [ ] **4. `feat(main): close the motor speed loop`**: `ZephyrWheelEncoder`
   (qdec `SENSOR_CHAN_ENCODER_COUNT`; the driver counts 0–65,359 and wraps,
   so differences are taken modulo 65,360, which is 172 revolutions) and the
-  wiring. Gains and `V_MAX` are placeholders, marked
-  as untuned.
+  wiring: `ControlLoop` takes the wrapper and calls `update()` at the start of
+  the TICK branch, covered by `test_control_loop`. One tick-period constant
+  feeds both the `k_timer` and the wrapper's `period_ms`. Gains and `V_MAX`
+  are placeholders, marked as untuned.
 - [ ] **5. `feat(lib): send motor speed telemetry`**, plus the packet in
   ovladacka.
 - [ ] **6. `feat(main): tune the motor speed loop`**: `V_MAX` and the PI gains

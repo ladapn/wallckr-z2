@@ -15,8 +15,10 @@
  * meaning a fraction of max_counts_per_s; update(), called once per period,
  * measures the speed and sets the duty from a PI controller.
  *
- * A target of 0, stop() and a failed encoder read all set the duty to 0 at
- * once and reset the controller, so the motor never runs on stale data.
+ * A target of 0, stop(), a failed encoder read and a failed duty write all set
+ * the duty to 0 at once and reset the controller, so the motor never runs on
+ * stale data. After a failed encoder read the loop drives again from the
+ * second good read on, since the first one covers more than one period.
  */
 class ClosedLoopMotorController : public IMotorController {
     static constexpr int MAX_SPEED = 255;
@@ -27,6 +29,8 @@ class ClosedLoopMotorController : public IMotorController {
     float counts_per_s_per_count;
     float max_counts_per_s;
     int target_speed = 0;
+    // The next encoder read only re-establishes the period's start.
+    bool resync = false;
 
     void stop_motor();
 
@@ -37,9 +41,9 @@ public:
      * @param[in] wheel_encoder encoder on the same motor
      * @param[in] kp proportional gain, duty per count/s of speed error
      * @param[in] ki integral gain, duty per count/s of speed error and second
-     * @param[in] period_ms time between calls of update(), in ms
+     * @param[in] period_ms time between calls of update(), in ms; > 0
      * @param[in] max_counts_per_s speed that set_speed(255) asks for, in
-     * encoder counts per second
+     * encoder counts per second; > 0
      */
     ClosedLoopMotorController(IMotorController& open_loop_motor, IWheelEncoder& wheel_encoder, float kp, float ki,
         int period_ms, float max_counts_per_s);
@@ -59,7 +63,9 @@ public:
     void stop() override;
 
     /**
-     * Measure the speed and set the duty; call once per period
+     * Measure the speed and set the duty; call once per period, at the same
+     * point of each period, before any work of varying length, so every
+     * encoder reading covers one period
      */
     void update();
 };
