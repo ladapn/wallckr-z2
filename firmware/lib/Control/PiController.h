@@ -5,10 +5,9 @@
  * Proportional-integral controller with a clamped output, run at a fixed
  * period.
  *
- * Anti-windup by conditional integration: while the output is clamped, the
- * integral only takes steps that move the output back towards its range, so
- * it doesn't build up during saturation and the output leaves the limit as
- * soon as the error changes sign.
+ * Anti-windup by conditional integration: the integral only takes a step when
+ * the output stays within its range, so it doesn't build up during saturation
+ * and the output leaves the limit as soon as the error changes sign.
  */
 class PiController {
     float m_kp;
@@ -37,8 +36,9 @@ public:
 
     /**
      * Compute the next output; call once per period
-     * @param[in] setpoint required value of the controlled quantity
-     * @param[in] measured actual value of the controlled quantity
+     * @param[in] setpoint required value of the controlled quantity; finite
+     * @param[in] measured actual value of the controlled quantity; finite (a
+     * NaN would stay in the integral until reset())
      * @return controller output, within [output_min, output_max]
      */
     float update(float setpoint, float measured)
@@ -48,19 +48,13 @@ public:
         float out = m_kp * e + integral;
 
         if (out > m_output_max) {
-            out = m_output_max;
-            if (e < 0.0f) {
-                m_integral = integral;
-            }
-        } else if (out < m_output_min) {
-            out = m_output_min;
-            if (e > 0.0f) {
-                m_integral = integral;
-            }
-        } else {
-            m_integral = integral;
+            return m_output_max;
+        }
+        if (out < m_output_min) {
+            return m_output_min;
         }
 
+        m_integral = integral;
         return out;
     }
 
