@@ -15,16 +15,19 @@
  */
 class ZephyrUltrasonicSensor : public IDistanceSensor {
     // State shared with the echo interrupt. A separate standard-layout struct,
-    // so the callback can find it with CONTAINER_OF.
+    // so the callback can find it with CONTAINER_OF. The fields the interrupt
+    // writes are volatile (ping() also writes armed and rise_seen, and reads
+    // width_cycles), so the compiler neither caches them nor reorders their
+    // accesses, whatever the calls in between.
     struct Echo {
         gpio_callback callback;
         gpio_dt_spec pin;
         k_sem started;
         k_sem ended;
-        uint32_t rise_cycles;
-        uint32_t width_cycles;
-        bool armed;
-        bool rise_seen;
+        volatile uint32_t rise_cycles;
+        volatile uint32_t width_cycles;
+        volatile bool armed;
+        volatile bool rise_seen;
     };
 
     gpio_dt_spec trigger;
@@ -57,8 +60,8 @@ public:
     int init();
 
     /**
-     * Ping once; blocks for up to ~17 ms (NewPing's 5.8 ms wait for the echo
-     * to start, then ~11.5 ms for 200 cm).
+     * Ping once; blocks for up to ~17 ms (up to 5.8 ms for the echo to
+     * start, NewPing's MAX_SENSOR_DELAY, then ~11.5 ms for 200 cm).
      * @return always true, as in v1
      */
     bool trigger_measurement() override;

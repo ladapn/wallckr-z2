@@ -1,9 +1,11 @@
 #include "ZephyrUltrasonicSensor.h"
 
 namespace {
-// NewPing's constants, so readings and timeouts match v1.
+// NewPing's round-trip microseconds per cm, so readings match v1.
 constexpr uint32_t US_ROUNDTRIP_CM = 57;
-// How long the sensor may take to start its echo pulse after the trigger.
+// How long the sensor may take to start its echo pulse after the trigger
+// (NewPing's MAX_SENSOR_DELAY). NewPing waits this plus the longest echo
+// for the echo to start; waiting only this keeps a reading within ~17 ms.
 constexpr uint32_t MAX_SENSOR_DELAY_US = 5800;
 constexpr uint32_t TRIGGER_PULSE_US = 10;
 } // namespace
@@ -52,8 +54,10 @@ int ZephyrUltrasonicSensor::init()
 
 uint32_t ZephyrUltrasonicSensor::ping()
 {
-    // NewPing's limit: the round trip for one more than the maximum distance.
-    const uint32_t max_echo_us = (max_cm_distance + 1) * US_ROUNDTRIP_CM + US_ROUNDTRIP_CM / 2;
+    // NewPing's limit (without rounding): the round trip for one more than
+    // the maximum distance. Only widths below it are kept, so a reading never
+    // exceeds max_cm_distance.
+    const uint32_t max_echo_us = (max_cm_distance + 1) * US_ROUNDTRIP_CM;
 
     k_sem_reset(&echo.started);
     k_sem_reset(&echo.ended);
@@ -71,7 +75,7 @@ uint32_t ZephyrUltrasonicSensor::ping()
     }
 
     uint32_t width_us = k_cyc_to_us_floor32(echo.width_cycles);
-    return width_us <= max_echo_us ? width_us : 0;
+    return width_us < max_echo_us ? width_us : 0;
 }
 
 bool ZephyrUltrasonicSensor::trigger_measurement()

@@ -42,8 +42,9 @@ motor and servo activity:
 1. Connect with a phone app that speaks NUS, e.g. nRF Connect or a "Bluetooth
    serial terminal" app, and enable notifications on the TX characteristic.
 2. The board sends `tick <n>` once per second; a gap in the numbers means
-   lost notifications. Text written to the RX characteristic is logged on the
-   console.
+   lost notifications. Whatever is written to the RX characteristic is logged
+   on the console as a hex dump, with an ASCII column, so binary protocols
+   such as the Dabble app's show up whole.
 3. Run the motor and servo from the shell while connected.
 4. Any drop is logged with its reason (e.g. `Supervision Timeout`), and
    `ble status` keeps the counts. Advertising restarts automatically after a

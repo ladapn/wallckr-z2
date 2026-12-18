@@ -1,0 +1,3 @@
+# Vendor prefixes for the bindings in this directory, in the same format as
+# Zephyr's dts/bindings/vendor-prefixes.txt.
+wallckr	wallckr-z2 (this project)

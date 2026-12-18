@@ -13,11 +13,19 @@ firmware/lib/     v1's target-independent folders, same names: Battery, Control,
                   CMakeLists.txt builds them as a library apps and tests link
 firmware/main/    the vehicle app: prj.conf, CMakeLists.txt, VERSION,
                   src/ with the Zephyr adapters and main.cpp
-firmware/tests/   one Ztest suite per v1 test suite, a fake IRobotIOStream in common/
+firmware/tests/   lib/: one Ztest suite per v1 test suite; main/: main's Zephyr
+                  adapters on native_sim's emulated drivers; nus/: the NUS
+                  stream against a fake of the Bluetooth calls it makes; a
+                  fake IRobotIOStream in common/
 ```
 
 - Adapters keep v1's naming with `Zephyr` in place of `Arduino`
   (`ZephyrMotorController`, `ZephyrUltrasonicSensor`, ...).
+- `lib/Communication/BLEJoystickDecoder.h` and its tests were copied in step 1
+  and later removed (#53): wallckr-z2 only talks to ovladacka.
+- `MotionCommandPacket` (packet ID 90 in `lib/Telemetry/RobotPackets.h`) was
+  copied in step 1 and later removed: v1 never sent it, and ovladacka doesn't
+  decode it.
 - `lib/Control/TimeManager.h` and its test are not copied: the control thread
   replaces it (see "Scheduling" in `CLAUDE.md`).
 
@@ -53,7 +61,8 @@ firmware/tests/   one Ztest suite per v1 test suite, a fake IRobotIOStream in co
     complete the next ping.
   - The filtered reading uses `ExpFilter<int, 4>` inside the adapter, as v1's
     `ArduinoUltraSoundSensor` does.
-  - As in NewPing, a ping also waits up to 5.8 ms for the echo to start. So
+  - A ping also waits up to 5.8 ms (NewPing's `MAX_SENSOR_DELAY`) for the
+    echo to start; NewPing itself waits that plus the longest echo. So
     three out-of-range sensors take ~36 ms of the 100 ms tick, and the
     theoretical worst case (every echo starting late, then running out of
     range) is ~52 ms.
@@ -86,6 +95,11 @@ firmware/tests/   one Ztest suite per v1 test suite, a fake IRobotIOStream in co
     247-byte ATT MTU `prj.conf` allows, a tick's telemetry (up to 46 bytes)
     leaves as one notification instead of three or four. ovladacka parses a
     byte stream, so packets may span notifications.
+  - Since #35: `flush()` moves the data to a backlog that the system
+    workqueue sends, so the control thread never waits for an ATT buffer
+    (from any other thread the host waits without a timeout). A send that
+    finds the pool full retries shortly; when the backlog is full, new
+    telemetry is dropped.
   - Advertises as `wallckr`, the name v1 set with `AT NAME`.
 - [x] **9. `feat(main): wire the robot and control thread`**
   - Builds the objects the way v1's `loop()` does, as locals of `main()`.
@@ -96,6 +110,9 @@ firmware/tests/   one Ztest suite per v1 test suite, a fake IRobotIOStream in co
     `perform_automatic_action()`, plus `perform_status_check()` on ticks
     0, 10, 20, ..., so the first check runs at boot as in v1. Every wake ends
     with `apply_motion_command()` and the NUS stream's `flush()`.
+  - Later, the per-wake step (everything but the wait, the watchdog feed and
+    the `flush()`) moved to `lib/Robot/ControlLoop.h`, so the lib suite
+    tests it.
   - Constants (see below).
   - If any adapter fails to initialize, `main()` logs which one and sleeps
     forever, so the robot doesn't run. It doesn't return, because callbacks

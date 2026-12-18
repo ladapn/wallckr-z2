@@ -15,9 +15,16 @@ target_sources(app PRIVATE
     src/test_auto_steering.cpp
     src/test_battery.cpp
     src/test_command_decoder.cpp
+    src/test_control_loop.cpp
+    src/test_dabble_parser.cpp
     src/test_filter.cpp
+    src/test_motion.cpp
+    src/test_ovladacka_parser.cpp
     src/test_pi_controller.cpp
     src/test_regulator.cpp
     src/test_robot.cpp
     src/test_robot_packets.cpp
+    src/test_shared_command_stream.cpp
+    src/test_telemetry_stream.cpp
+    src/test_wall_following_sim.cpp
 )
