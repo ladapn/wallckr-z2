@@ -137,16 +137,22 @@ int main()
         GPIO_DT_SPEC_GET(DT_NODELABEL(led_state2), gpios), GPIO_DT_SPEC_GET(DT_NODELABEL(led_err), gpios));
     ZephyrNusStream nus_stream(control_events, COMMAND_EVENT, LINK_LOST_EVENT);
 
-    // The motor first, so it is stopped as early as possible.
+    // The motor first, so it is stopped as early as possible, then the LEDs,
+    // so that any failure, the motor's included, can be shown on LED_ERR.
     int watchdog_channel = 0;
-    if (!init_ok(motor_controller.init(), "motor") || !init_ok(steering_servo.init(), "servo")
+    bool motor_ok = init_ok(motor_controller.init(), "motor");
+    bool leds_ok = init_ok(robot_indicators.init(), "LEDs");
+    if (!motor_ok || !leds_ok || !init_ok(steering_servo.init(), "servo")
         || !init_ok(sonar_front.init(), "front sensor") || !init_ok(sonar_right_front.init(), "right front sensor")
         || !init_ok(sonar_right_center.init(), "right sensor") || !init_ok(battery_sensor.init(), "battery sensor")
-        || !init_ok(current_sensor.init(), "current sensor") || !init_ok(robot_indicators.init(), "LEDs")
-        || !init_ok(nus_stream.init(), "Bluetooth")
-        // Last, so a failure above leaves the robot stopped rather than
-        // resetting over and over.
+        || !init_ok(current_sensor.init(), "current sensor") || !init_ok(nus_stream.init(), "Bluetooth")
+        // Last, so a failure above leaves the robot showing LED_ERR rather
+        // than resetting over and over.
         || !init_ok(start_watchdog(watchdog_channel), "watchdog")) {
+        // Without a serial console, a steady LED_ERR is the only sign.
+        if (leds_ok) {
+            robot_indicators.indicate_init_failure();
+        }
         // Don't run the robot, but keep the objects alive: callbacks already
         // registered (echo interrupts, Bluetooth) still point at them.
         k_sleep(K_FOREVER);
