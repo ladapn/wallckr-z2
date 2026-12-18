@@ -34,6 +34,9 @@ class Robot {
 
     RobotCommand robot_command;
     RobotState robot_state = RobotState::AUTOMATIC;
+    // Set by the first failed battery check; motion and sensing stay disabled
+    // from then on.
+    bool battery_dead = false;
 
     IRobotIndicators& robot_indicators;
 
@@ -67,6 +70,7 @@ public:
     void perform_status_check(uint32_t current_millis)
     {
         if (!robot_battery.is_ok(current_millis)) {
+            battery_dead = true;
             robot_motion.disable();
             robot_sensing.disable();
 
@@ -81,6 +85,13 @@ public:
      */
     void perform_automatic_action(uint32_t current_millis)
     {
+        // Once the battery is dead, disabled sensing reads 0 cm everywhere,
+        // which would steer into AVOIDING; show the error state instead.
+        if (battery_dead) {
+            robot_indicators.indicate_robot_state(RobotIndicatorState::ERROR);
+            return;
+        }
+
         // Always evaluate measurements and desired servo angle, even if automatic
         // operation is disabled, to be able to switch it on immediately when
         // needed.

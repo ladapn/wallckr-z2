@@ -208,6 +208,59 @@ ZTEST(robot, test_perform_status_check_battery_dead_disables_motion_and_sensing)
     zassert_equal(servo.set_angle_calls, 0);
 }
 
+ZTEST(robot, test_perform_automatic_action_shows_error_once_battery_dead)
+{
+    StubDistanceSensor front_sensor, right_front_sensor, right_center_sensor;
+    DistanceSensors distance_sensors { front_sensor, right_front_sensor,
+        right_center_sensor };
+    SimulatedUART sensing_stream;
+    RobotPrinter sensing_printer(sensing_stream);
+    Sensing robot_sensing(distance_sensors, sensing_printer);
+
+    StubBatterySensor battery_sensor;
+    StubCurrentSensor current_sensor;
+    battery_sensor.voltage_mVDC = BATTERY_CUTOFF_mVDC + 1;
+    SimulatedUART battery_stream;
+    RobotPrinter battery_printer(battery_stream);
+    Battery robot_battery(battery_sensor, current_sensor, battery_printer,
+        BATTERY_CUTOFF_mVDC, BATTERY_HYSTERESIS_mVDC);
+
+    StubMotorController motor;
+    StubSteeringServo servo;
+    Motion robot_motion(motor, servo);
+
+    IdentityRegulator regulator;
+    IdentityFilter filter;
+    AutoSteering<int> wall_following_steering(SIDE_DISTANCE_SETPOINT_CM,
+        regulator, filter);
+
+    SimulatedUART command_stream;
+    OvladackaParser command_parser;
+    InputStreamParser* parsers[] = { &command_parser };
+    ExternalCommandDecoder external_command_decoder(command_stream, parsers);
+
+    StubRobotIndicators indicators;
+
+    Robot robot(robot_sensing, robot_battery, robot_motion,
+        wall_following_steering, external_command_decoder, indicators);
+
+    // The stub sensors read far away, so with a good battery it follows.
+    robot.perform_status_check(0);
+    robot.perform_automatic_action(0);
+    zassert_equal(static_cast<int>(indicators.last_state), static_cast<int>(RobotIndicatorState::MOVING_FOLLOWING));
+
+    // After a cutoff, disabled sensing reads 0 cm, below every avoiding
+    // threshold; the indicators must show ERROR rather than AVOIDING.
+    battery_sensor.voltage_mVDC = BATTERY_CUTOFF_mVDC - 1;
+    robot.perform_status_check(1000);
+    zassert_equal(indicators.indicate_battery_warning_calls, 1);
+
+    robot.perform_automatic_action(1100);
+    zassert_equal(static_cast<int>(indicators.last_state), static_cast<int>(RobotIndicatorState::ERROR));
+    robot.perform_automatic_action(1200);
+    zassert_equal(static_cast<int>(indicators.last_state), static_cast<int>(RobotIndicatorState::ERROR));
+}
+
 ZTEST(robot, test_perform_automatic_action_updates_command_when_automatic)
 {
     StubDistanceSensor front_sensor, right_front_sensor, right_center_sensor;
