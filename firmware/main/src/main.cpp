@@ -1,5 +1,6 @@
 #include "AutoSteering.h"
 #include "Battery.h"
+#include "ControlLoop.h"
 #include "ExpFilter.h"
 #include "ExternalCommandDecoder.h"
 #include "Motion.h"
@@ -25,15 +26,9 @@ LOG_MODULE_REGISTER(wallckr, LOG_LEVEL_INF);
 
 namespace {
 
-// Events the control thread waits on.
-constexpr uint32_t TICK_EVENT = BIT(0);
-constexpr uint32_t COMMAND_EVENT = BIT(1);
-constexpr uint32_t LINK_LOST_EVENT = BIT(2);
-
-// Automatic action every tick, status check every 10th tick (v1's 100 ms
-// and 1000 ms).
+// The control loop's tick (v1's 100 ms automatic action; ControlLoop runs
+// the status check on every 10th).
 constexpr k_timeout_t TICK_PERIOD = K_MSEC(100);
-constexpr uint32_t STATUS_CHECK_TICKS = 10;
 
 // A hung control thread resets the MCU after this long without a tick; the
 // reset re-runs init, which stops the motor first. Several ticks, so a slow
@@ -71,7 +66,7 @@ k_timer tick_timer;
 
 void on_tick(k_timer*)
 {
-    k_event_post(&control_events, TICK_EVENT);
+    k_event_post(&control_events, ControlLoop::TICK_EVENT);
 }
 
 const device* const watchdog = DEVICE_DT_GET(DT_NODELABEL(iwdg));
@@ -135,7 +130,7 @@ int main()
         PWM_DT_SPEC_GET(SERVO_NODE), DT_PROP(SERVO_NODE, min_pulse), DT_PROP(SERVO_NODE, max_pulse));
     ZephyrRobotIndicators robot_indicators(GPIO_DT_SPEC_GET(DT_NODELABEL(led_state1), gpios),
         GPIO_DT_SPEC_GET(DT_NODELABEL(led_state2), gpios), GPIO_DT_SPEC_GET(DT_NODELABEL(led_err), gpios));
-    ZephyrNusStream nus_stream(control_events, COMMAND_EVENT, LINK_LOST_EVENT);
+    ZephyrNusStream nus_stream(control_events, ControlLoop::COMMAND_EVENT, ControlLoop::LINK_LOST_EVENT);
 
     // The motor first, so it is stopped as early as possible, then the LEDs,
     // so that any failure, the motor's included, can be shown on LED_ERR.
@@ -178,39 +173,17 @@ int main()
     // First tick right away, so the first status check runs at boot as in v1.
     k_timer_start(&tick_timer, K_NO_WAIT, TICK_PERIOD);
 
-    for (uint32_t tick = 0;;) {
+    ControlLoop control_loop(robot, nus_stream);
+
+    for (;;) {
         // Clears the events it returns atomically, so none posted meanwhile
         // is lost.
-        uint32_t events = k_event_wait_safe(&control_events, TICK_EVENT | COMMAND_EVENT | LINK_LOST_EVENT, false, K_FOREVER);
+        uint32_t events = k_event_wait_safe(&control_events, ControlLoop::ALL_EVENTS, false, K_FOREVER);
 
-        // Each call applies at most one command; drain the bytes that are
-        // there now rather than leaving them for the next tick. The
-        // Bluetooth RX thread has a higher priority than this one, so bytes
-        // can arrive while the loop runs. Each call reads at least one byte,
-        // so as many calls as there were bytes read them all; bytes that
-        // arrived meanwhile posted another COMMAND event, so the next wait
-        // returns at once for them. That keeps the loop finite even if bytes
-        // keep coming.
-        for (int calls = nus_stream.available(); calls > 0 && nus_stream.available() > 0; calls--) {
-            robot.check_external_command();
-        }
-        // After the commands that arrived before the drop, so none of them
-        // restarts the motor.
-        if (events & LINK_LOST_EVENT) {
-            robot.on_link_lost();
-        }
-
-        if (events & TICK_EVENT) {
+        if (events & ControlLoop::TICK_EVENT) {
             wdt_feed(watchdog, watchdog_channel);
-            uint32_t now_ms = k_uptime_get_32();
-            if (tick % STATUS_CHECK_TICKS == 0) {
-                robot.perform_status_check(now_ms);
-            }
-            robot.perform_automatic_action(now_ms);
-            tick++;
         }
-
-        robot.apply_motion_command();
+        control_loop.on_wake(events, k_uptime_get_32());
         nus_stream.flush();
     }
 }
