@@ -19,9 +19,21 @@
  * the duty to 0 at once and reset the controller, so the motor never runs on
  * stale data. After a failed encoder read the loop drives again from the
  * second good read on, since the first one covers more than one period.
+ *
+ * Runaway guard: if the duty sits at full in the target's direction while the
+ * wheel turns clearly the other way for RUNAWAY_MS, the encoder's sign is
+ * almost certainly wrong (the loop would then drive at full duty for ever).
+ * The motor stops and stays stopped until the target goes through 0.
  */
 class ClosedLoopMotorController : public IMotorController {
     static constexpr int MAX_SPEED = 255;
+    // How long the runaway condition must last. A start or a reversal shows
+    // it only briefly: after a stop, the wheel coasts the old way for well
+    // under this.
+    static constexpr int RUNAWAY_MS = 500;
+    // How far the other way counts as "clearly": a fraction of
+    // max_counts_per_s, to ignore jitter around standstill.
+    static constexpr float RUNAWAY_SPEED_FRACTION = 0.05f;
 
     IMotorController& motor;
     IWheelEncoder& encoder;
@@ -31,8 +43,12 @@ class ClosedLoopMotorController : public IMotorController {
     int target_speed = 0;
     // The next encoder read only re-establishes the period's start.
     bool resync = false;
+    int runaway_periods;
+    int runaway_count = 0;
+    bool runaway = false;
 
     void stop_motor();
+    [[nodiscard]] bool is_runaway(int duty, float measured_counts_per_s) const;
 
 public:
     /**
@@ -68,6 +84,12 @@ public:
      * encoder reading covers one period
      */
     void update();
+
+    /**
+     * @return true if the runaway guard stopped the motor; cleared when the
+     * target goes to 0
+     */
+    [[nodiscard]] bool tripped() const { return runaway; }
 };
 
 #endif // CLOSED_LOOP_MOTOR_CONTROLLER_H

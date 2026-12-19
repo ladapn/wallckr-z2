@@ -246,4 +246,140 @@ ZTEST(closed_loop_motor, test_stop_before_first_update)
     zassert_equal(motor.set_speed_calls, 0);
 }
 
+// Runaway guard. With KP = 1, a 2000 counts/s target saturates the duty; the
+// guard needs 500 ms, so 5 periods of 100 ms.
+const int RUNAWAY_PERIODS = 5;
+
+ZTEST(closed_loop_motor, test_runaway_trips_after_half_a_second)
+{
+    FakeMotor motor;
+    FakeEncoder encoder;
+    ClosedLoopMotorController controller(motor, encoder, 1.0f, 0.0f, PERIOD_MS, MAX_COUNTS_PER_S);
+
+    controller.set_speed(255);
+    encoder.counts_per_read = -100; // full duty forward, wheel at -1000 counts/s
+    for (int i = 1; i < RUNAWAY_PERIODS; i++) {
+        controller.update();
+        zassert_equal(motor.speed, 255, "period %d", i);
+        zassert_false(controller.tripped());
+    }
+    controller.update();
+    zassert_true(controller.tripped());
+    zassert_equal(motor.speed, 0);
+    zassert_equal(motor.stop_calls, 1);
+
+    int calls = motor.set_speed_calls;
+    controller.update();
+    zassert_equal(motor.set_speed_calls, calls, "stays stopped");
+}
+
+ZTEST(closed_loop_motor, test_runaway_backward)
+{
+    FakeMotor motor;
+    FakeEncoder encoder;
+    ClosedLoopMotorController controller(motor, encoder, 1.0f, 0.0f, PERIOD_MS, MAX_COUNTS_PER_S);
+
+    controller.set_speed(-255);
+    encoder.counts_per_read = 100;
+    for (int i = 0; i < RUNAWAY_PERIODS; i++) {
+        controller.update();
+    }
+    zassert_true(controller.tripped());
+    zassert_equal(motor.speed, 0);
+}
+
+ZTEST(closed_loop_motor, test_runaway_clears_only_when_the_target_goes_through_zero)
+{
+    FakeMotor motor;
+    FakeEncoder encoder;
+    ClosedLoopMotorController controller(motor, encoder, 1.0f, 0.0f, PERIOD_MS, MAX_COUNTS_PER_S);
+
+    controller.set_speed(255);
+    encoder.counts_per_read = -100;
+    for (int i = 0; i < RUNAWAY_PERIODS; i++) {
+        controller.update();
+    }
+    zassert_true(controller.tripped());
+
+    controller.set_speed(200); // another speed is not enough
+    encoder.counts_per_read = 0;
+    controller.update();
+    zassert_true(controller.tripped());
+    zassert_equal(motor.speed, 0);
+
+    controller.set_speed(0);
+    zassert_false(controller.tripped());
+    controller.set_speed(255);
+    controller.update();
+    zassert_equal(motor.speed, 255, "drives again");
+}
+
+ZTEST(closed_loop_motor, test_stop_clears_runaway)
+{
+    FakeMotor motor;
+    FakeEncoder encoder;
+    ClosedLoopMotorController controller(motor, encoder, 1.0f, 0.0f, PERIOD_MS, MAX_COUNTS_PER_S);
+
+    controller.set_speed(255);
+    encoder.counts_per_read = -100;
+    for (int i = 0; i < RUNAWAY_PERIODS; i++) {
+        controller.update();
+    }
+    controller.stop();
+    zassert_false(controller.tripped());
+}
+
+ZTEST(closed_loop_motor, test_brief_reversal_does_not_trip)
+{
+    // After a stop, the wheel coasts the old way for a moment while the new
+    // direction is driven at full duty.
+    FakeMotor motor;
+    FakeEncoder encoder;
+    ClosedLoopMotorController controller(motor, encoder, 1.0f, 0.0f, PERIOD_MS, MAX_COUNTS_PER_S);
+
+    controller.set_speed(255);
+    for (int round = 0; round < 3; round++) {
+        encoder.counts_per_read = -100;
+        for (int i = 1; i < RUNAWAY_PERIODS; i++) {
+            controller.update();
+        }
+        encoder.counts_per_read = 50; // the wheel comes round
+        controller.update();
+    }
+    zassert_false(controller.tripped());
+    zassert_equal(motor.speed, 255);
+}
+
+ZTEST(closed_loop_motor, test_no_runaway_without_full_duty)
+{
+    FakeMotor motor;
+    FakeEncoder encoder;
+    // 0.01 * 3000 counts/s of error is 30 duty: far from full.
+    ClosedLoopMotorController controller(motor, encoder, 0.01f, 0.0f, PERIOD_MS, MAX_COUNTS_PER_S);
+
+    controller.set_speed(255);
+    encoder.counts_per_read = -100;
+    for (int i = 0; i < 4 * RUNAWAY_PERIODS; i++) {
+        controller.update();
+    }
+    zassert_false(controller.tripped());
+    zassert_equal(motor.speed, 30);
+}
+
+ZTEST(closed_loop_motor, test_no_runaway_on_jitter_near_standstill)
+{
+    // -5 counts per period is -50 counts/s: under 5 % of 2000 counts/s, as
+    // when the wheel is held still at full duty.
+    FakeMotor motor;
+    FakeEncoder encoder;
+    ClosedLoopMotorController controller(motor, encoder, 1.0f, 0.0f, PERIOD_MS, MAX_COUNTS_PER_S);
+
+    controller.set_speed(255);
+    encoder.counts_per_read = -5;
+    for (int i = 0; i < 4 * RUNAWAY_PERIODS; i++) {
+        controller.update();
+    }
+    zassert_false(controller.tripped());
+}
+
 ZTEST_SUITE(closed_loop_motor, NULL, NULL, NULL, NULL, NULL);
