@@ -18,6 +18,7 @@ target_sources(app PRIVATE
     src/ZephyrRobotIndicators.cpp
     src/ZephyrSteeringServo.cpp
     src/ZephyrUltrasonicSensor.cpp
+    src/ZephyrWheelEncoder.cpp
 )
 
 # The minimal C++ library has no STL headers; ETL must not reach for them.
