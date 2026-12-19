@@ -1,13 +1,7 @@
 #include "ClosedLoopMotorController.h"
 
-namespace {
-
-int round_to_int(float value)
-{
-    return static_cast<int>(value >= 0.0f ? value + 0.5f : value - 0.5f);
-}
-
-} // namespace
+// The minimal C++ library has no <cmath>, so the C header it is.
+#include <math.h> // NOLINT(modernize-deprecated-headers)
 
 ClosedLoopMotorController::ClosedLoopMotorController(IMotorController& open_loop_motor,
     IWheelEncoder& wheel_encoder, float kp, float ki, int period_ms, float max_counts_per_s)
@@ -69,7 +63,7 @@ void ClosedLoopMotorController::update()
     float measured_counts_per_s = static_cast<float>(counts) * counts_per_s_per_count;
     // A failed write may leave the driver half-applied (direction without
     // duty), so stop rather than wait for the next period.
-    if (!motor.set_speed(round_to_int(controller.update(target_counts_per_s, measured_counts_per_s)))) {
+    if (!motor.set_speed(static_cast<int>(lroundf(controller.update(target_counts_per_s, measured_counts_per_s))))) {
         stop_motor();
     }
 }
