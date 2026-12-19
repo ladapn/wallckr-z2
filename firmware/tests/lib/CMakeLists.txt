@@ -20,6 +20,7 @@ target_sources(app PRIVATE
     src/test_filter.cpp
     src/test_motion.cpp
     src/test_ovladacka_parser.cpp
+    src/test_pi_controller.cpp
     src/test_regulator.cpp
     src/test_robot.cpp
     src/test_robot_packets.cpp
