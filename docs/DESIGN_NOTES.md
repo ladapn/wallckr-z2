@@ -58,8 +58,8 @@ Motor → GM37 gearbox (19:1) → main shaft → 50-tooth gear driving a 117-too
 | Wheels | 889.2 | 380 × 117 / 50 (a further 2.34:1 reduction). Not a whole number, so the devicetree keeps the main-shaft value; the speed loop works in counts/s and doesn't need it |
 
 - **Distance:** wheel circumference π × 90 mm = 282.7 mm, so one count is 0.318 mm of travel: mm/s = counts/s × 0.318. Wheel rpm = main-shaft rpm × 50 / 117.
-- **Directions:** the encoder shaft turns opposite to the main shaft, and the 50→117 gear pair reverses again at the wheels. Whether driving forward (PH active) counts up also depends on the motor wiring, so the firmware takes the sign from bring-up's `motor step`. If it warns that "the encoder counts against the motor direction", the encoder adapter negates the counts. `st,input-polarity-inverted` can't fix it: it inverts both channels, which doesn't change the count direction.
-- **Backlash:** the external gear pair adds play between motor and wheels, seen as a short delay before the wheels move, mostly when reversing. The speed-loop tuning accounts for it (see `docs/MOTOR_CONTROL_PLAN.md`).
+- **Directions:** the encoder shaft turns opposite to the main shaft, and the 50→117 gear pair reverses again at the wheels, so the wheels turn the same way as the encoder shaft. Whether driving forward (PH active) counts up also depends on the motor wiring, so the sign is taken from bring-up's `motor step`: if it warns that "the encoder counts against the motor direction", `ZephyrWheelEncoder` (step 4 of `docs/MOTOR_CONTROL_PLAN.md`) must negate the counts. `st,input-polarity-inverted` can't fix it: it inverts both channels, which doesn't change the count direction.
+- **Backlash (expected, not yet measured):** the external gear pair likely adds play between motor and wheels. In the step test it would show as a short delay before the counts rise, mostly when reversing.
 
 ---
 
