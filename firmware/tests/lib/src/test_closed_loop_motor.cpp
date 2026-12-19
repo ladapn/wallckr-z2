@@ -247,10 +247,10 @@ ZTEST(closed_loop_motor, test_stop_before_first_update)
 }
 
 // Runaway guard. With KP = 1, a 2000 counts/s target saturates the duty; the
-// guard needs 500 ms, so 5 periods of 100 ms.
+// guard needs 500 ms of consecutive periods, so 5 periods of 100 ms.
 const int RUNAWAY_PERIODS = 5;
 
-ZTEST(closed_loop_motor, test_runaway_trips_after_half_a_second)
+ZTEST(closed_loop_motor, test_runaway_trips_after_five_periods)
 {
     FakeMotor motor;
     FakeEncoder encoder;
@@ -329,10 +329,9 @@ ZTEST(closed_loop_motor, test_stop_clears_runaway)
     zassert_false(controller.tripped());
 }
 
-ZTEST(closed_loop_motor, test_brief_reversal_does_not_trip)
+ZTEST(closed_loop_motor, test_runaway_needs_consecutive_periods)
 {
-    // After a stop, the wheel coasts the old way for a moment while the new
-    // direction is driven at full duty.
+    // One period without the condition starts the count again.
     FakeMotor motor;
     FakeEncoder encoder;
     ClosedLoopMotorController controller(motor, encoder, 1.0f, 0.0f, PERIOD_MS, MAX_COUNTS_PER_S);
@@ -380,6 +379,97 @@ ZTEST(closed_loop_motor, test_no_runaway_on_jitter_near_standstill)
         controller.update();
     }
     zassert_false(controller.tripped());
+}
+
+ZTEST(closed_loop_motor, test_encoder_failure_restarts_the_runaway_count)
+{
+    FakeMotor motor;
+    FakeEncoder encoder;
+    ClosedLoopMotorController controller(motor, encoder, 1.0f, 0.0f, PERIOD_MS, MAX_COUNTS_PER_S);
+
+    controller.set_speed(255);
+    encoder.counts_per_read = -100;
+    for (int i = 1; i < RUNAWAY_PERIODS; i++) {
+        controller.update();
+    }
+    encoder.fails = true;
+    controller.update(); // stops, resets the count
+    encoder.fails = false;
+    controller.update(); // resync only
+    for (int i = 1; i < RUNAWAY_PERIODS; i++) {
+        controller.update();
+    }
+    zassert_false(controller.tripped());
+}
+
+// A toy motor for the guard's purpose: the open-loop motor and its encoder
+// together, the wheel speed proportional to the last duty (no lag), with the
+// encoder's sign right or wrong.
+class ToyDrive : public IMotorController, public IWheelEncoder {
+public:
+    // Counts/s per duty: about 1,900 counts/s at full duty, as the GM37's
+    // rated 300 rpm at the main shaft.
+    static constexpr float GAIN = 7.5f;
+
+    bool wrong_sign = false;
+    int duty = 0;
+
+    bool set_speed(int new_speed) override
+    {
+        duty = new_speed;
+        return true;
+    }
+    void stop() override { duty = 0; }
+    bool read_counts(int32_t& counts) override
+    {
+        float counts_per_period = GAIN * static_cast<float>(duty) * PERIOD_MS / 1000.0f;
+        counts = static_cast<int32_t>(wrong_sign ? -counts_per_period : counts_per_period);
+        return true;
+    }
+};
+
+// The firmware's placeholder gains and V_MAX (firmware/main/src/main.cpp).
+const float FIRMWARE_KP = 0.022f;
+const float FIRMWARE_KI = 0.44f;
+const float FIRMWARE_MAX_COUNTS_PER_S = 1000.0f;
+
+ZTEST(closed_loop_motor, test_runaway_trips_on_a_wrong_encoder_sign_at_low_speed)
+{
+    // A slow target still ends at full duty: the error only grows, so the
+    // integral does too.
+    ToyDrive drive;
+    drive.wrong_sign = true;
+    ClosedLoopMotorController controller(
+        drive, drive, FIRMWARE_KP, FIRMWARE_KI, PERIOD_MS, FIRMWARE_MAX_COUNTS_PER_S);
+
+    controller.set_speed(50);
+    int periods = 0;
+    while (!controller.tripped() && periods < 50) {
+        controller.update();
+        periods++;
+    }
+    zassert_true(controller.tripped(), "no trip after %d periods", periods);
+    zassert_equal(drive.duty, 0);
+    zassert_true(periods <= 20, "tripped only after %d periods", periods);
+}
+
+ZTEST(closed_loop_motor, test_no_runaway_with_the_right_encoder_sign)
+{
+    ToyDrive drive;
+    ClosedLoopMotorController controller(
+        drive, drive, FIRMWARE_KP, FIRMWARE_KI, PERIOD_MS, FIRMWARE_MAX_COUNTS_PER_S);
+
+    controller.set_speed(255);
+    for (int i = 0; i < 100; i++) {
+        controller.update();
+    }
+    controller.set_speed(0);
+    controller.set_speed(-255);
+    for (int i = 0; i < 100; i++) {
+        controller.update();
+    }
+    zassert_false(controller.tripped());
+    zassert_true(drive.duty < 0, "still driving backwards");
 }
 
 ZTEST_SUITE(closed_loop_motor, NULL, NULL, NULL, NULL, NULL);
