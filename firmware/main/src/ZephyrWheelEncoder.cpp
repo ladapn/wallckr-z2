@@ -30,10 +30,15 @@ bool ZephyrWheelEncoder::read_counts(int32_t& counts)
 {
     int32_t count = 0;
     if (int ret = read_raw(count)) {
-        // The motor stops on a failed read, so once is enough to explain why.
-        LOG_WRN_ONCE("Encoder read failed: %d", ret);
+        // The motor stops on every failed read, so log when reading starts to
+        // fail rather than on each one.
+        if (!failing) {
+            LOG_WRN("Encoder read failed: %d", ret);
+            failing = true;
+        }
         return false;
     }
+    failing = false;
 
     int32_t delta = count - last_count;
     if (delta >= counter_modulus / 2) {

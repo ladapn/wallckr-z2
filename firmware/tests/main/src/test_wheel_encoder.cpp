@@ -10,6 +10,7 @@ namespace {
 // device whose encoder count the tests set, or whose fetch fails.
 int32_t fake_count;
 bool fake_fetch_fails;
+bool fake_get_fails;
 
 int fake_sample_fetch(const device*, sensor_channel)
 {
@@ -18,7 +19,7 @@ int fake_sample_fetch(const device*, sensor_channel)
 
 int fake_channel_get(const device*, sensor_channel channel, sensor_value* value)
 {
-    if (channel != SENSOR_CHAN_ENCODER_COUNT) {
+    if (fake_get_fails || channel != SENSOR_CHAN_ENCODER_COUNT) {
         return -ENOTSUP;
     }
     value->val1 = fake_count;
@@ -48,6 +49,7 @@ void before_each(void*)
 {
     fake_count = 0;
     fake_fetch_fails = false;
+    fake_get_fails = false;
 }
 
 int32_t read(ZephyrWheelEncoder& encoder)
@@ -122,6 +124,22 @@ ZTEST(wheel_encoder, test_failed_read_keeps_the_reference)
 
     // The next good read covers the time since the last good one.
     fake_fetch_fails = false;
+    fake_count = 50;
+    zassert_equal(read(encoder), 50);
+}
+
+ZTEST(wheel_encoder, test_failed_channel_get_keeps_the_reference)
+{
+    ZephyrWheelEncoder encoder(qdec, MODULUS, false);
+    zassert_ok(encoder.init());
+
+    fake_count = 20;
+    fake_get_fails = true;
+    int32_t counts = 12345;
+    zassert_false(encoder.read_counts(counts));
+    zassert_equal(counts, 12345, "left unchanged");
+
+    fake_get_fails = false;
     fake_count = 50;
     zassert_equal(read(encoder), 50);
 }

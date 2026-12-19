@@ -15,6 +15,7 @@ class ZephyrWheelEncoder : public IWheelEncoder {
     int32_t counter_modulus;
     bool reversed;
     int32_t last_count = 0;
+    bool failing = false;
 
     int read_raw(int32_t& count);
 

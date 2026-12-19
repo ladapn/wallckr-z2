@@ -64,10 +64,11 @@ constexpr int REGULATOR_ACTION_LIMIT_BOTTOM = -30;
 // 300 rpm at the main shaft (rated unloaded at its nominal voltage; the
 // battery gives less), so ovladacka's full speed stays reachable. The gains
 // are lambda tuning (Kp = tau / (K * lambda), Ki = 1 / (K * lambda)) on
-// guesses: K = 5 counts/s per duty, tau = 50 ms, lambda = 300 ms.
+// guesses: K = 7.5 counts/s per duty (300 rpm, 1,900 counts/s, at full duty),
+// tau = 50 ms, lambda = 300 ms.
 constexpr float V_MAX_COUNTS_PER_S = 1000.0F;
-constexpr float SPEED_KP = 0.033F;
-constexpr float SPEED_KI = 0.67F;
+constexpr float SPEED_KP = 0.022F;
+constexpr float SPEED_KI = 0.44F;
 // Whether the encoder counts down when driving forward. UNCHECKED: set it from
 // bring-up's motor step before driving (see "Drivetrain" in
 // docs/DESIGN_NOTES.md). If it is wrong, the loop sees the wheel turning
@@ -78,7 +79,8 @@ constexpr bool ENCODER_REVERSED = false;
 #define ENCODER_NODE DT_NODELABEL(encoder)
 
 // The STM32 qdec driver counts from 0 up to the largest multiple of
-// counts-per-revolution below TIM4's 16-bit limit, then wraps.
+// counts-per-revolution below TIM4's 16-bit limit, then wraps (its auto-reload
+// value, set in qdec_stm32_initialize(), is this minus one).
 constexpr int32_t ENCODER_COUNTER_MODULUS
     = UINT16_MAX - UINT16_MAX % DT_PROP(ENCODER_NODE, st_counts_per_revolution);
 #define SERVO_NODE DT_NODELABEL(steering_servo)
