@@ -8,8 +8,7 @@
 
 /**
  * IBatterySensor on an ADC channel behind the battery voltage divider.
- * Reports mV at the ADC pin, as v1 did; the cutoff constants account for
- * the divider.
+ * Reports the battery pack voltage, not the voltage at the ADC pin.
  *
  * A failed read reports the last good reading instead: Battery takes a low
  * reading as a dead pack, and a cutoff stops the robot until reset, so one
@@ -22,18 +21,27 @@ class ZephyrBatterySensor : public IBatterySensor {
     static constexpr unsigned int MAX_FAILED_READS = 5;
 
     adc_dt_spec channel;
+    uint32_t full_ohms;
+    uint32_t output_ohms;
     // Last good reading, or 0 before the first one.
     uint16_t last_raw = 0;
-    uint16_t last_pin_mv = 0;
+    uint16_t last_battery_mv = 0;
     unsigned int failed_reads = 0;
 
-    // Read the channel, updating last_raw and last_pin_mv on success, and
+    // Read the channel, updating last_raw and last_battery_mv on success, and
     // zeroing them after MAX_FAILED_READS failures in a row.
     void update();
 
 public:
-    explicit ZephyrBatterySensor(const adc_dt_spec& channel)
+    /**
+     * @param[in] channel ADC channel on the divider output
+     * @param[in] full_ohms resistance of the whole divider
+     * @param[in] output_ohms resistance the ADC pin is measured across
+     */
+    ZephyrBatterySensor(const adc_dt_spec& channel, uint32_t full_ohms, uint32_t output_ohms)
         : channel(channel)
+        , full_ohms(full_ohms)
+        , output_ohms(output_ohms)
     {
     }
 
@@ -50,10 +58,10 @@ public:
     uint16_t get_battery_voltage_adc() override;
 
     /**
-     * @return mV at the ADC pin; the last good value if the read fails, 0 if
-     * none succeeded yet or after MAX_FAILED_READS failures in a row (which
-     * Battery treats as a dead battery, so the robot doesn't run without a
-     * valid reading)
+     * @return battery pack voltage in mV; the last good value if the read
+     * fails, 0 if none succeeded yet or after MAX_FAILED_READS failures in a
+     * row (which Battery treats as a dead battery, so the robot doesn't run
+     * without a valid reading)
      */
     uint16_t get_battery_voltage_mVDC() override;
 };
