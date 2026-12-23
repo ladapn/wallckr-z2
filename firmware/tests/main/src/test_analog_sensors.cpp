@@ -8,7 +8,14 @@ namespace {
 const adc_dt_spec battery_channel = ADC_DT_SPEC_GET(DT_NODELABEL(battery_voltage));
 const adc_dt_spec current_channel = ADC_DT_SPEC_GET(DT_NODELABEL(supply_current));
 
+#define BATTERY_NODE DT_NODELABEL(battery_voltage)
 #define CURRENT_NODE DT_NODELABEL(supply_current)
+
+ZephyrBatterySensor make_battery_sensor()
+{
+    return ZephyrBatterySensor(
+        battery_channel, DT_PROP(BATTERY_NODE, full_ohms), DT_PROP(BATTERY_NODE, output_ohms));
+}
 
 ZephyrCurrentSensor make_current_sensor()
 {
@@ -17,7 +24,8 @@ ZephyrCurrentSensor make_current_sensor()
 }
 
 // The emulator returns raw values as given; the adapter converts them with
-// the 3.3 V reference at 12 bit: mV = raw * 3300 / 4096.
+// the 3.3 V reference at 12 bit: pin mV = raw * 3300 / 4096. The battery
+// adapter then multiplies by 5 for the divider.
 void set_raw(const adc_dt_spec& channel, uint32_t raw)
 {
     zassert_ok(adc_emul_const_raw_value_set(channel.dev, channel.channel_id, raw));
@@ -41,61 +49,61 @@ void before_each(void*)
 
 } // namespace
 
-ZTEST(analog_sensors, test_battery_reports_raw_value_and_pin_millivolts)
+ZTEST(analog_sensors, test_battery_reports_raw_value_and_pack_millivolts)
 {
-    ZephyrBatterySensor sensor(battery_channel);
+    ZephyrBatterySensor sensor = make_battery_sensor();
     zassert_ok(sensor.init());
 
     set_raw(battery_channel, 2048);
     zassert_equal(sensor.get_battery_voltage_adc(), 2048);
-    zassert_equal(sensor.get_battery_voltage_mVDC(), 1650);
+    zassert_equal(sensor.get_battery_voltage_mVDC(), 8250);
 
     set_raw(battery_channel, 1000);
     zassert_equal(sensor.get_battery_voltage_adc(), 1000);
-    zassert_equal(sensor.get_battery_voltage_mVDC(), 805);
+    zassert_equal(sensor.get_battery_voltage_mVDC(), 4025);
 
     set_raw(battery_channel, 4095);
-    zassert_equal(sensor.get_battery_voltage_mVDC(), 3299);
+    zassert_equal(sensor.get_battery_voltage_mVDC(), 16495);
 }
 
 ZTEST(analog_sensors, test_battery_keeps_last_reading_through_a_few_failed_reads)
 {
-    ZephyrBatterySensor sensor(battery_channel);
+    ZephyrBatterySensor sensor = make_battery_sensor();
     zassert_ok(sensor.init());
 
     set_raw(battery_channel, 2048);
-    zassert_equal(sensor.get_battery_voltage_mVDC(), 1650);
+    zassert_equal(sensor.get_battery_voltage_mVDC(), 8250);
 
     // Four failures in a row still report the last good reading, raw value
     // included (each call is a read).
     make_reads_fail(battery_channel);
     for (int i = 0; i < 3; i++) {
-        zassert_equal(sensor.get_battery_voltage_mVDC(), 1650, "failure %d", i + 1);
+        zassert_equal(sensor.get_battery_voltage_mVDC(), 8250, "failure %d", i + 1);
     }
     zassert_equal(sensor.get_battery_voltage_adc(), 2048);
 
     // A good read resets the count.
     set_raw(battery_channel, 1000);
-    zassert_equal(sensor.get_battery_voltage_mVDC(), 805);
+    zassert_equal(sensor.get_battery_voltage_mVDC(), 4025);
     make_reads_fail(battery_channel);
     for (int i = 0; i < 4; i++) {
-        zassert_equal(sensor.get_battery_voltage_mVDC(), 805, "failure %d after recovery", i + 1);
+        zassert_equal(sensor.get_battery_voltage_mVDC(), 4025, "failure %d after recovery", i + 1);
     }
 }
 
 ZTEST(analog_sensors, test_battery_reports_zero_after_five_failed_reads)
 {
-    ZephyrBatterySensor sensor(battery_channel);
+    ZephyrBatterySensor sensor = make_battery_sensor();
     zassert_ok(sensor.init());
 
     set_raw(battery_channel, 2048);
-    zassert_equal(sensor.get_battery_voltage_mVDC(), 1650);
+    zassert_equal(sensor.get_battery_voltage_mVDC(), 8250);
 
     // The fifth failure in a row reads as a dead battery, so a broken ADC
     // trips the cutoff; so does every one after it.
     make_reads_fail(battery_channel);
     for (int i = 0; i < 4; i++) {
-        zassert_equal(sensor.get_battery_voltage_mVDC(), 1650, "failure %d", i + 1);
+        zassert_equal(sensor.get_battery_voltage_mVDC(), 8250, "failure %d", i + 1);
     }
     zassert_equal(sensor.get_battery_voltage_mVDC(), 0);
     zassert_equal(sensor.get_battery_voltage_mVDC(), 0);
@@ -103,13 +111,13 @@ ZTEST(analog_sensors, test_battery_reports_zero_after_five_failed_reads)
 
     // It recovers with the next good read.
     set_raw(battery_channel, 2048);
-    zassert_equal(sensor.get_battery_voltage_mVDC(), 1650);
+    zassert_equal(sensor.get_battery_voltage_mVDC(), 8250);
     zassert_equal(sensor.get_battery_voltage_adc(), 2048);
 }
 
 ZTEST(analog_sensors, test_battery_reports_zero_if_no_read_succeeded)
 {
-    ZephyrBatterySensor sensor(battery_channel);
+    ZephyrBatterySensor sensor = make_battery_sensor();
     zassert_ok(sensor.init());
 
     make_reads_fail(battery_channel);
@@ -155,14 +163,14 @@ ZTEST(analog_sensors, test_current_reports_zero_on_failed_read)
 
 ZTEST(analog_sensors, test_channels_read_independently)
 {
-    ZephyrBatterySensor battery(battery_channel);
+    ZephyrBatterySensor battery = make_battery_sensor();
     ZephyrCurrentSensor current = make_current_sensor();
     zassert_ok(battery.init());
     zassert_ok(current.init());
 
     set_raw(battery_channel, 2048);
     set_raw(current_channel, 1000);
-    zassert_equal(battery.get_battery_voltage_mVDC(), 1650);
+    zassert_equal(battery.get_battery_voltage_mVDC(), 8250);
     zassert_equal(current.get_current_mA(), 487);
 }
 

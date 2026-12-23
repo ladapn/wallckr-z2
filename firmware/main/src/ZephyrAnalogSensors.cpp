@@ -64,14 +64,14 @@ void ZephyrBatterySensor::update()
         // doesn't flood the console.
         failed_reads++;
         if (failed_reads == 1) {
-            LOG_ERR("Battery voltage read failed (%d), keeping %u mV", ret, static_cast<unsigned int>(last_pin_mv));
+            LOG_ERR("Battery voltage read failed (%d), keeping %u mV", ret, static_cast<unsigned int>(last_battery_mv));
         }
         if (failed_reads == MAX_FAILED_READS) {
             LOG_ERR("Battery voltage read failed %u times in a row (%d), reporting 0 mV", failed_reads, ret);
         }
         if (failed_reads >= MAX_FAILED_READS) {
             last_raw = 0;
-            last_pin_mv = 0;
+            last_battery_mv = 0;
         }
         return;
     }
@@ -81,7 +81,7 @@ void ZephyrBatterySensor::update()
         failed_reads = 0;
     }
     last_raw = to_uint16(raw);
-    last_pin_mv = to_uint16(pin_mv);
+    last_battery_mv = to_uint16(int64_t { pin_mv } * full_ohms / output_ohms);
 }
 
 uint16_t ZephyrBatterySensor::get_battery_voltage_adc()
@@ -93,7 +93,7 @@ uint16_t ZephyrBatterySensor::get_battery_voltage_adc()
 uint16_t ZephyrBatterySensor::get_battery_voltage_mVDC()
 {
     update();
-    return last_pin_mv;
+    return last_battery_mv;
 }
 
 int ZephyrCurrentSensor::init()

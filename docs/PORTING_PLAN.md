@@ -68,7 +68,8 @@ firmware/tests/   lib/: one Ztest suite per v1 test suite; main/: main's Zephyr
     range) is ~52 ms.
 - [x] **5. `feat(main): add the battery and current adapters`**
   - Battery: mV at the ADC pin (`adc_raw_to_millivolts_dt`), keeping v1's
-    meaning so `Battery` works unchanged. `get_battery_voltage_adc()` now
+    meaning so `Battery` works unchanged (since changed to mV at the pack, see
+    "Battery voltage" below). `get_battery_voltage_adc()` now
     returns 12-bit raw values; only test stubs call it.
   - Current: pin mV × 20 / 33 (÷ 1.65 in integer maths).
 - [x] **6. `feat(main): add the status LED adapter`**
@@ -139,10 +140,12 @@ None of them can be checked on hardware until step 9 wires them in.
 
 ## Decisions
 
-- **Battery thresholds** are in mV at the ADC pin, and the divider changed from
-  ÷16 to ÷5:
-  - cutoff: 900 mV/cell × 8 cells / 5 = 1440 mV;
-  - hysteresis: 160 mV, which keeps v1's 800 mV at the pack (v1's 50 mV × 16).
+- **Battery voltage** is in mV at the pack, both in the thresholds and in
+  `StatusPacket`, so ovladacka doesn't need to know the divider ratio (÷16 on
+  v1, ÷5 here). The `IBatterySensor` adapter does the scaling. Both robots
+  first reported mV at the ADC pin; v1 changes together with wallckr-z2.
+  - cutoff: 900 mV/cell × 8 cells = 7200 mV;
+  - hysteresis: 800 mV (v1's earlier 50 mV at the pin × 16).
 - **Steering:** P regulator, gain 5, setpoint 25 cm, dead band 2 cm, limits
   +45/−30; servo and speed constants in `MotionConstants.h` unchanged until
   they're checked on hardware.

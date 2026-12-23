@@ -40,14 +40,11 @@ constexpr uint32_t WATCHDOG_TIMEOUT_MS = 500;
 // v1's NewPing maximum; a timeout reads as this distance.
 constexpr unsigned int MAX_DISTANCE_CM = 200;
 
-// Battery thresholds in mV at the ADC pin, behind the 1/5 divider.
+// Battery thresholds in mV at the pack.
 constexpr int BATTERY_CELL_COUNT = 8;
-constexpr int BATTERY_VOLTAGE_DIVIDER_FACTOR = 5;
 constexpr uint16_t BATTERY_CELL_CUTOFF_mVDC = 900;
-constexpr uint16_t BATTERY_PACK_CUTOFF_mVDC
-    = BATTERY_CELL_CUTOFF_mVDC * BATTERY_CELL_COUNT / BATTERY_VOLTAGE_DIVIDER_FACTOR;
-// v1's 50 mV behind its 1/16 divider: 800 mV at the pack.
-constexpr uint16_t BATTERY_HYSTERESIS_mVDC = 160;
+constexpr uint16_t BATTERY_PACK_CUTOFF_mVDC = BATTERY_CELL_CUTOFF_mVDC * BATTERY_CELL_COUNT;
+constexpr uint16_t BATTERY_HYSTERESIS_mVDC = 800;
 
 // Wall-following steering, as in v1.
 constexpr int FILTER_N = 4;
@@ -59,6 +56,7 @@ constexpr int REGULATOR_ACTION_LIMIT_BOTTOM = -30;
 
 #define MOTOR_NODE DT_NODELABEL(motor)
 #define SERVO_NODE DT_NODELABEL(steering_servo)
+#define BATTERY_NODE DT_NODELABEL(battery_voltage)
 #define CURRENT_NODE DT_NODELABEL(supply_current)
 
 k_event control_events;
@@ -121,7 +119,8 @@ int main()
         GPIO_DT_SPEC_GET(DT_NODELABEL(ultrasonic2), echo_gpios), MAX_DISTANCE_CM);
     ZephyrUltrasonicSensor sonar_right_center(GPIO_DT_SPEC_GET(DT_NODELABEL(ultrasonic1), trigger_gpios),
         GPIO_DT_SPEC_GET(DT_NODELABEL(ultrasonic1), echo_gpios), MAX_DISTANCE_CM);
-    ZephyrBatterySensor battery_sensor(ADC_DT_SPEC_GET(DT_NODELABEL(battery_voltage)));
+    ZephyrBatterySensor battery_sensor(ADC_DT_SPEC_GET(BATTERY_NODE), DT_PROP(BATTERY_NODE, full_ohms),
+        DT_PROP(BATTERY_NODE, output_ohms));
     ZephyrCurrentSensor current_sensor(ADC_DT_SPEC_GET(CURRENT_NODE),
         DT_PROP(CURRENT_NODE, sense_resistor_milli_ohms), DT_PROP(CURRENT_NODE, sense_gain_mult),
         DT_PROP(CURRENT_NODE, sense_gain_div));

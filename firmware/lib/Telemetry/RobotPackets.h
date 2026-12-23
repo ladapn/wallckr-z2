@@ -70,7 +70,7 @@ struct StatusPacket {
     /**
      * Constructor method
      * @param[in] tick_ms current system time in ms
-     * @param[in] battery_voltage current battery voltage in mVDC units
+     * @param[in] battery_voltage current battery pack voltage in mVDC units
      * @param[in] total_current total current drawn from battery, in mA
      * @param[in] motor_current current drawn by the motor, in mA (an
      * implausibly high value signals "not measured" - see Battery::is_ok)

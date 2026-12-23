@@ -16,7 +16,8 @@ public:
 
     /**
      * Method to get battery voltage in millivolts
-     * @return battery voltage in millivolts
+     * @return battery pack voltage in millivolts, with any voltage divider
+     * in front of the ADC already accounted for
      */
     virtual uint16_t get_battery_voltage_mVDC() = 0;
 
