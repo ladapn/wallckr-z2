@@ -1,3 +1,4 @@
+#include "ClosedLoopMotorController.h"
 #include "ControlLoop.h"
 #include "MotionConstants.h"
 #include "OvladackaParser.h"
@@ -12,8 +13,9 @@
 namespace {
 
 // What the robot did during a wake, one letter per call, in order:
-// r = command byte read, b = battery read (status check), s = distance
-// sensor read (automatic action), m = motor speed set.
+// e = wheel encoder read (motor speed loop), r = command byte read,
+// b = battery read (status check), s = distance sensor read (automatic
+// action), m = motor speed set.
 char call_log[128];
 size_t call_log_len;
 
@@ -78,6 +80,25 @@ public:
         log_call('m');
         return true;
     }
+    void stop() override { }
+};
+
+class LoggingWheelEncoder : public IWheelEncoder {
+public:
+    int reads = 0;
+
+    bool read_counts(int32_t& counts) override
+    {
+        reads++;
+        log_call('e');
+        counts = 0;
+        return true;
+    }
+};
+
+class StubMotorController : public IMotorController {
+public:
+    bool set_speed(int) override { return true; }
     void stop() override { }
 };
 
@@ -200,7 +221,15 @@ struct Rig {
     Robot robot { robot_sensing, robot_battery, robot_motion, wall_following_steering, external_command_decoder,
         indicators };
 
-    ControlLoop control_loop { robot, command_stream };
+    // The speed loop only shows when ControlLoop reads its encoder: Motion
+    // drives the logging motor above directly, so the existing checks of
+    // the commanded speed stay as they are.
+    LoggingWheelEncoder wheel_encoder;
+    StubMotorController loop_motor;
+    ClosedLoopMotorController speed_loop { loop_motor, wheel_encoder, 0.1F, 0.0F, ControlLoop::TICK_PERIOD_MS,
+        1000.0F };
+
+    ControlLoop control_loop { robot, command_stream, speed_loop };
 };
 
 // The ID and time stamp of the next packet on a telemetry stream (both
@@ -338,10 +367,27 @@ ZTEST(control_loop, test_tick_with_command_reads_commands_then_checks_then_drive
 
     rig.control_loop.on_wake(TICK | COMMAND, 0);
 
-    // Commands, status check (first tick), automatic action (front,
-    // right-front, right sensors), then the motor.
-    zassert_str_equal(call_log, "rrrbsssm");
+    // Speed loop, commands, status check (first tick), automatic action
+    // (front, right-front, right sensors), then the motor.
+    zassert_str_equal(call_log, "errrbsssm");
     zassert_equal(rig.motor.last_speed, SPEED_INCREMENT);
+}
+
+ZTEST(control_loop, test_speed_loop_runs_first_on_every_tick_only)
+{
+    Rig rig;
+
+    for (uint32_t tick = 0; tick < 12; tick++) {
+        clear_call_log();
+        rig.control_loop.on_wake(TICK, tick * 100);
+        // Before the status check and the pings, whose length varies.
+        zassert_equal(call_log[0], 'e', "tick %u: %s", tick, call_log);
+    }
+    zassert_equal(rig.wheel_encoder.reads, 12);
+
+    rig.control_loop.on_wake(COMMAND, 0);
+    rig.control_loop.on_wake(LINK_LOST, 0);
+    zassert_equal(rig.wheel_encoder.reads, 12, "only ticks run the speed loop");
 }
 
 ZTEST(control_loop, test_every_wake_applies_the_motion_command)

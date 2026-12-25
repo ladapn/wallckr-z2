@@ -1,5 +1,6 @@
 #include "AutoSteering.h"
 #include "Battery.h"
+#include "ClosedLoopMotorController.h"
 #include "ControlLoop.h"
 #include "ExpFilter.h"
 #include "ExternalCommandDecoder.h"
@@ -15,6 +16,7 @@
 #include "ZephyrRobotIndicators.h"
 #include "ZephyrSteeringServo.h"
 #include "ZephyrUltrasonicSensor.h"
+#include "ZephyrWheelEncoder.h"
 
 #include <etl/array.h>
 #include <zephyr/app_version.h>
@@ -27,8 +29,8 @@ LOG_MODULE_REGISTER(wallckr, LOG_LEVEL_INF);
 namespace {
 
 // The control loop's tick (v1's 100 ms automatic action; ControlLoop runs
-// the status check on every 10th).
-constexpr k_timeout_t TICK_PERIOD = K_MSEC(100);
+// the status check on every 10th, and the motor speed loop on every one).
+constexpr k_timeout_t TICK_PERIOD = K_MSEC(ControlLoop::TICK_PERIOD_MS);
 
 // A hung control thread resets the MCU after this long without a tick; the
 // reset re-runs init, which stops the motor first. Several ticks, so a slow
@@ -54,7 +56,30 @@ constexpr int INSENSITIV_CM = 2;
 constexpr int REGULATOR_ACTION_LIMIT_UP = 45;
 constexpr int REGULATOR_ACTION_LIMIT_BOTTOM = -30;
 
+// Motor speed loop. UNTUNED PLACEHOLDERS, to be replaced from the step test
+// (docs/MOTOR_CONTROL_PLAN.md, step 6). V_MAX is about half the GM37's rated
+// 300 rpm at the main shaft (rated unloaded at its nominal voltage; the
+// battery gives less), so ovladacka's full speed stays reachable. The gains
+// are lambda tuning (Kp = tau / (K * lambda), Ki = 1 / (K * lambda)) on
+// guesses: K = 7.5 counts/s per duty (300 rpm, 1,900 counts/s, at full duty),
+// tau = 50 ms, lambda = 300 ms.
+constexpr float V_MAX_COUNTS_PER_S = 1000.0F;
+constexpr float SPEED_KP = 0.022F;
+constexpr float SPEED_KI = 0.44F;
+// Whether the encoder counts down when driving forward. UNCHECKED: set it from
+// bring-up's motor step before driving (see "Drivetrain" in
+// docs/DESIGN_NOTES.md). If it is wrong, the loop sees the wheel turning
+// backwards and runs the motor at full duty.
+constexpr bool ENCODER_REVERSED = false;
+
 #define MOTOR_NODE DT_NODELABEL(motor)
+#define ENCODER_NODE DT_NODELABEL(encoder)
+
+// The STM32 qdec driver counts from 0 up to the largest multiple of
+// counts-per-revolution below TIM4's 16-bit limit, then wraps (its auto-reload
+// value, set in qdec_stm32_initialize(), is this minus one).
+constexpr int32_t ENCODER_COUNTER_MODULUS
+    = UINT16_MAX - UINT16_MAX % DT_PROP(ENCODER_NODE, st_counts_per_revolution);
 #define SERVO_NODE DT_NODELABEL(steering_servo)
 #define BATTERY_NODE DT_NODELABEL(battery_voltage)
 #define CURRENT_NODE DT_NODELABEL(supply_current)
@@ -125,6 +150,7 @@ int main()
         DT_PROP(CURRENT_NODE, sense_resistor_milli_ohms), DT_PROP(CURRENT_NODE, sense_gain_mult),
         DT_PROP(CURRENT_NODE, sense_gain_div));
     ZephyrMotorController motor_controller(PWM_DT_SPEC_GET(MOTOR_NODE), GPIO_DT_SPEC_GET(MOTOR_NODE, ph_gpios));
+    ZephyrWheelEncoder wheel_encoder(DEVICE_DT_GET(ENCODER_NODE), ENCODER_COUNTER_MODULUS, ENCODER_REVERSED);
     ZephyrSteeringServo steering_servo(
         PWM_DT_SPEC_GET(SERVO_NODE), DT_PROP(SERVO_NODE, min_pulse), DT_PROP(SERVO_NODE, max_pulse));
     ZephyrRobotIndicators robot_indicators(GPIO_DT_SPEC_GET(DT_NODELABEL(led_state1), gpios),
@@ -137,7 +163,7 @@ int main()
     bool motor_ok = init_ok(motor_controller.init(), "motor");
     bool leds_ok = init_ok(robot_indicators.init(), "LEDs");
     if (!motor_ok || !leds_ok || !init_ok(steering_servo.init(), "servo")
-        || !init_ok(sonar_front.init(), "front sensor") || !init_ok(sonar_right_front.init(), "right front sensor")
+        || !init_ok(wheel_encoder.init(), "encoder") || !init_ok(sonar_front.init(), "front sensor") || !init_ok(sonar_right_front.init(), "right front sensor")
         || !init_ok(sonar_right_center.init(), "right sensor") || !init_ok(battery_sensor.init(), "battery sensor")
         || !init_ok(current_sensor.init(), "current sensor") || !init_ok(nus_stream.init(), "Bluetooth")
         // Last, so a failure above leaves the robot showing LED_ERR rather
@@ -158,7 +184,9 @@ int main()
     Sensing robot_sensing(distance_sensors, ble_out);
     Battery robot_battery(
         battery_sensor, current_sensor, ble_out, BATTERY_PACK_CUTOFF_mVDC, BATTERY_HYSTERESIS_mVDC);
-    Motion robot_motion(motor_controller, steering_servo);
+    ClosedLoopMotorController speed_loop(motor_controller, wheel_encoder, SPEED_KP, SPEED_KI,
+        ControlLoop::TICK_PERIOD_MS, V_MAX_COUNTS_PER_S);
+    Motion robot_motion(speed_loop, steering_servo);
     OvladackaParser ovladacka_parser;
     etl::array<InputStreamParser*, 1> command_parsers { &ovladacka_parser };
     ExternalCommandDecoder external_command_decoder(nus_stream, command_parsers);
@@ -172,7 +200,7 @@ int main()
     // First tick right away, so the first status check runs at boot as in v1.
     k_timer_start(&tick_timer, K_NO_WAIT, TICK_PERIOD);
 
-    ControlLoop control_loop(robot, nus_stream);
+    ControlLoop control_loop(robot, nus_stream, speed_loop);
 
     for (;;) {
         // Clears the events it returns atomically, so none posted meanwhile

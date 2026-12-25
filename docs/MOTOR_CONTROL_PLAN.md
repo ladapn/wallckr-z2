@@ -52,7 +52,7 @@ PR merges.
 - [x] **3. `feat(lib): add the closed-loop motor controller`**:
   `IWheelEncoder`, `ClosedLoopMotorController`, and tests against a fake
   encoder and a fake motor.
-- [ ] **4. `feat(main): close the motor speed loop`**: `ZephyrWheelEncoder`
+- [x] **4. `feat(main): close the motor speed loop`**: `ZephyrWheelEncoder`
   (qdec `SENSOR_CHAN_ENCODER_COUNT`; the driver counts 0–65,359 and wraps,
   so differences are taken modulo 65,360, which is 172 revolutions) and the
   wiring: `ControlLoop` takes the wrapper and calls `update()` at the start of
